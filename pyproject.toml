@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[project]
+name = "venomtriage"
+version = "0.1.0"
+description = "Pre-synthesis sanity and developability triage for public venom peptide sequences"
+requires-python = ">=3.11"
+
+[project.scripts]
+venomtriage = "venomtriage.cli:main"
