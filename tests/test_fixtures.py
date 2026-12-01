@@ -134,13 +134,24 @@ def test_manifest_fields_wellformed():
     assert m["schema_version"] == "1"
     assert _is_iso_date(m["generated"])
     assert len(m["fixtures"]) == 4
+    _, panel_rows = _panel()
+    panel_by_acc = {r["accession"]: r for r in panel_rows}
     for acc, kind, rec in _fixture_entries():
         assert rec["source_url"].startswith("https://"), acc
         assert _is_iso_date(rec["retrieved"]), (acc, kind)
         assert SHA256_RE.match(rec["sha256"]), (acc, kind)
         assert rec["path"], (acc, kind)
         assert Path(rec["path"]).stem == acc, (acc, kind, rec["path"])
-        if kind == "pdb":
+        if kind == "fasta":
+            assert Path(rec["path"]).suffix == ".fasta", (acc, kind, rec["path"])
+            assert rec["path"] == panel_by_acc[acc]["fasta_path"], (
+                acc, kind, rec["path"], panel_by_acc[acc]["fasta_path"]
+            )
+        elif kind == "pdb":
+            assert Path(rec["path"]).suffix == ".pdb", (acc, kind, rec["path"])
+            assert rec["path"] == panel_by_acc[acc]["pdb_path"], (
+                acc, kind, rec["path"], panel_by_acc[acc]["pdb_path"]
+            )
             assert rec["pdb_id"], acc
             assert rec["pdb_id"] in rec["source_url"]
 
