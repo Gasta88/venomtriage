@@ -32,7 +32,15 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 def _panel():
     lines = PANEL.read_text(encoding="utf-8").splitlines()
     header = lines[0].split("\t")
-    rows = [dict(zip(header, ln.split("\t"))) for ln in lines[1:] if ln.strip()]
+    rows = []
+    for ln in lines[1:]:
+        if not ln.strip():
+            continue
+        fields = ln.split("\t")
+        assert len(fields) == len(PANEL_COLUMNS), (
+            f"row {ln!r} has {len(fields)} fields, expected {len(PANEL_COLUMNS)}"
+        )
+        rows.append(dict(zip(header, fields)))
     return header, rows
 
 
@@ -67,6 +75,17 @@ def test_panel_no_extra_rows():
     # Exact count: a 5th row fails (AC-4 "four rows").
     _, rows = _panel()
     assert len(rows) == 4
+
+
+def test_panel_paths_resolve_to_accession_files():
+    # Each fasta_path/pdb_path must exist and its stem must equal the row's
+    # accession, so a relocated block cannot masquerade under another row.
+    _, rows = _panel()
+    for r in rows:
+        for col in ("fasta_path", "pdb_path"):
+            path = REPO_ROOT / r[col]
+            assert path.is_file(), f"{col} missing for {r['accession']}: {r[col]}"
+            assert path.stem == r["accession"], (col, r["accession"], r[col])
 
 
 # ---- manifest.json (AC-5 x AC-6 cross-check) --------------------------------
@@ -120,6 +139,7 @@ def test_manifest_fields_wellformed():
         assert _is_iso_date(rec["retrieved"]), (acc, kind)
         assert SHA256_RE.match(rec["sha256"]), (acc, kind)
         assert rec["path"], (acc, kind)
+        assert Path(rec["path"]).stem == acc, (acc, kind, rec["path"])
         if kind == "pdb":
             assert rec["pdb_id"], acc
             assert rec["pdb_id"] in rec["source_url"]
