@@ -28,6 +28,14 @@ PANEL_COLUMNS = ["accession", "protein_name", "organism", "fasta_path", "pdb_pat
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
+# PDB SEQRES uses three-letter residue names; FASTA uses one-letter codes.
+THREE_TO_ONE = {
+    "ALA": "A", "ARG": "R", "ASN": "N", "ASP": "D", "CYS": "C",
+    "GLN": "Q", "GLU": "E", "GLY": "G", "HIS": "H", "ILE": "I",
+    "LEU": "L", "LYS": "K", "MET": "M", "PHE": "F", "PRO": "P",
+    "SER": "S", "THR": "T", "TRP": "W", "TYR": "Y", "VAL": "V",
+}
+
 
 def _panel():
     lines = PANEL.read_text(encoding="utf-8").splitlines()
@@ -172,3 +180,47 @@ def test_pdb_files_nonempty_with_atom_records(acc):
     text = (FIXTURES / "pdb" / f"{acc}.pdb").read_text(encoding="utf-8")
     atom_lines = [ln for ln in text.splitlines() if ln.startswith("ATOM")]
     assert atom_lines, f"no ATOM records in {acc}.pdb (truncated or error page?)"
+
+
+@pytest.mark.parametrize("acc", sorted(EXPECTED_ACCESSIONS))
+def test_pdb_dbref_carries_accession(acc):
+    # Content identity: the DBREF record must name this UniProt accession.
+    text = (FIXTURES / "pdb" / f"{acc}.pdb").read_text(encoding="utf-8")
+    dbref_lines = [ln for ln in text.splitlines() if ln.startswith("DBREF")]
+    assert dbref_lines, f"no DBREF records in {acc}.pdb"
+    assert any(acc in ln.split() for ln in dbref_lines), (
+        f"DBREF in {acc}.pdb lacks accession {acc}: {dbref_lines}"
+    )
+
+
+@pytest.mark.parametrize("acc", sorted(EXPECTED_ACCESSIONS))
+def test_pdb_seqres_matches_fasta_at_offset(acc):
+    # SEQRES (for the chain DBREF maps to this accession) must equal the FASTA
+    # precursor starting at the recorded pdb_to_unp_offset (0-indexed).
+    pdb_text = (FIXTURES / "pdb" / f"{acc}.pdb").read_text(encoding="utf-8")
+    fasta_text = (FIXTURES / "fasta" / f"{acc}.fasta").read_text(encoding="utf-8")
+    fasta_seq = "".join(
+        ln.strip() for ln in fasta_text.splitlines() if ln and not ln.startswith(">")
+    )
+
+    dbref = next(
+        (ln.split() for ln in pdb_text.splitlines()
+         if ln.startswith("DBREF") and acc in ln.split()),
+        None,
+    )
+    assert dbref is not None, f"no DBREF for {acc} in {acc}.pdb"
+    chain = dbref[2]
+
+    seqres = []
+    for ln in pdb_text.splitlines():
+        if ln.startswith("SEQRES"):
+            fields = ln.split()
+            if fields[2] == chain:
+                seqres.extend(THREE_TO_ONE[r] for r in fields[4:])
+    seqres_seq = "".join(seqres)
+
+    entry = next(e for e in _manifest()["fixtures"] if e["accession"] == acc)
+    offset = entry["pdb"]["pdb_to_unp_offset"]
+    assert seqres_seq == fasta_seq[offset:], (
+        f"SEQRES for {acc} chain {chain} != FASTA[{offset}:]"
+    )

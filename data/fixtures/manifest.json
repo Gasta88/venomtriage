@@ -13,6 +13,7 @@
       "pdb": {
         "path": "data/fixtures/pdb/P60615.pdb",
         "pdb_id": "1ABT",
+        "pdb_to_unp_offset": 21,
         "source_url": "https://files.rcsb.org/download/1ABT.pdb",
         "retrieved": "2026-12-01",
         "sha256": "66ff0f8dcdb37f5eb3bc8a5c4dc358b5b4d9b3b2b1dadbdd05f3f28816b6617f"
@@ -29,6 +30,7 @@
       "pdb": {
         "path": "data/fixtures/pdb/P01391.pdb",
         "pdb_id": "1CTX",
+        "pdb_to_unp_offset": 0,
         "source_url": "https://files.rcsb.org/download/1CTX.pdb",
         "retrieved": "2026-12-01",
         "sha256": "c3ffa8e60abe4c02c595bac8f1bec5d6d6752ff2d8785a9d3775b29a6fa010ec"
@@ -45,6 +47,7 @@
       "pdb": {
         "path": "data/fixtures/pdb/P01398.pdb",
         "pdb_id": "1KBA",
+        "pdb_to_unp_offset": 21,
         "source_url": "https://files.rcsb.org/download/1KBA.pdb",
         "retrieved": "2026-12-01",
         "sha256": "e7d5a4b4410a01c34d8444fcac7b996fc9937bca42d903c89b96c0a5c95fbee8"
@@ -61,6 +64,7 @@
       "pdb": {
         "path": "data/fixtures/pdb/P45639.pdb",
         "pdb_id": "1CHL",
+        "pdb_to_unp_offset": 0,
         "source_url": "https://files.rcsb.org/download/1CHL.pdb",
         "retrieved": "2026-12-01",
         "sha256": "032a870200d61c62b2dde50578a793d5f6272f11aba6e9532cf52af01fe2a53e"
