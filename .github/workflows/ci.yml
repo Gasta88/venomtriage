@@ -18,4 +18,6 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install pytest
+      - run: pip install -e .
+      - run: venomtriage --version
       - run: make ci
