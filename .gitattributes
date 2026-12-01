@@ -1,0 +1,6 @@
+# Pin LF endings for fixture/data files so committed SHA256s cannot drift
+# via line-ending normalization (issue-1 spec Risk R-5, DEC-a).
+*.fasta text eol=lf
+*.pdb   text eol=lf
+*.tsv   text eol=lf
+*.json  text eol=lf
