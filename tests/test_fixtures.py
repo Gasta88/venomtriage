@@ -104,9 +104,9 @@ def test_manifest_covers_all_fixture_paths():
 
     # No fixture file on disk lacks a manifest entry (both directions).
     on_disk = {
-        str(p.relative_to(REPO_ROOT))
-        for sub in ("fasta", "pdb")
-        for p in (FIXTURES / sub).iterdir()
+        p.relative_to(REPO_ROOT).as_posix()
+        for sub, ext in (("fasta", ".fasta"), ("pdb", ".pdb"))
+        for p in (FIXTURES / sub).glob(f"*{ext}")
     }
     assert on_disk == manifest_paths
 
