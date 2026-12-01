@@ -1,0 +1,5 @@
+accession	protein_name	organism	fasta_path	pdb_path
+P60615	Alpha-bungarotoxin	Bungarus multicinctus	data/fixtures/fasta/P60615.fasta	data/fixtures/pdb/P60615.pdb
+P01391	Alpha-cobratoxin	Naja kaouthia	data/fixtures/fasta/P01391.fasta	data/fixtures/pdb/P01391.pdb
+P01398	Kappa-bungarotoxin	Bungarus multicinctus	data/fixtures/fasta/P01398.fasta	data/fixtures/pdb/P01398.pdb
+P45639	Chlorotoxin	Leiurus quinquestriatus quinquestriatus	data/fixtures/fasta/P45639.fasta	data/fixtures/pdb/P45639.pdb

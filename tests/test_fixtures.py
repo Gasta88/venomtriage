@@ -1,0 +1,143 @@
+"""Seam-D contract tests for committed fixture data (issue-1 S2).
+
+Offline-only by constraint: these tests read committed files and never touch
+the network. Expected values come from independent sources — AC-4 accession
+literals, the manifest literals written at retrieval time (hashes), the
+DEC-a panel schema, and documented FASTA/PDB format conventions — never
+re-derived from production code.
+"""
+
+import hashlib
+import json
+import re
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = REPO_ROOT / "data" / "fixtures"
+PANEL = FIXTURES / "panel.tsv"
+MANIFEST = FIXTURES / "manifest.json"
+
+# AC-4 literal (findings.md §1): exactly these four accessions.
+EXPECTED_ACCESSIONS = {"P60615", "P01391", "P01398", "P45639"}
+
+# DEC-a panel.tsv schema (header order is part of the contract).
+PANEL_COLUMNS = ["accession", "protein_name", "organism", "fasta_path", "pdb_path"]
+
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _panel():
+    lines = PANEL.read_text(encoding="utf-8").splitlines()
+    header = lines[0].split("\t")
+    rows = [dict(zip(header, ln.split("\t"))) for ln in lines[1:] if ln.strip()]
+    return header, rows
+
+
+def _manifest():
+    return json.loads(MANIFEST.read_text(encoding="utf-8"))
+
+
+def _fixture_entries():
+    """Yield (accession, kind, record) for all 8 manifest file records."""
+    for entry in _manifest()["fixtures"]:
+        yield entry["accession"], "fasta", entry["fasta"]
+        yield entry["accession"], "pdb", entry["pdb"]
+
+
+def _is_iso_date(value):
+    try:
+        date.fromisoformat(value)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
+# ---- panel.tsv (AC-4) -------------------------------------------------------
+
+def test_panel_has_exact_four_accessions():
+    header, rows = _panel()
+    assert header == PANEL_COLUMNS
+    assert {r["accession"] for r in rows} == EXPECTED_ACCESSIONS
+
+
+def test_panel_no_extra_rows():
+    # Exact count: a 5th row fails (AC-4 "four rows").
+    _, rows = _panel()
+    assert len(rows) == 4
+
+
+# ---- manifest.json (AC-5 x AC-6 cross-check) --------------------------------
+
+def test_manifest_covers_all_fixture_paths():
+    m = _manifest()
+    entries = m["fixtures"]
+    assert {e["accession"] for e in entries} == EXPECTED_ACCESSIONS
+    assert len(entries) == 4
+
+    manifest_paths = set()
+    for acc, kind, rec in _fixture_entries():
+        path = REPO_ROOT / rec["path"]
+        assert path.is_file(), f"manifest path missing on disk: {rec['path']}"
+        manifest_paths.add(rec["path"])
+
+    # No fixture file on disk lacks a manifest entry (both directions).
+    on_disk = {
+        str(p.relative_to(REPO_ROOT))
+        for sub in ("fasta", "pdb")
+        for p in (FIXTURES / sub).iterdir()
+    }
+    assert on_disk == manifest_paths
+
+
+def test_manifest_no_dangling_paths():
+    # Provenance invariant: a manifest path pointing to a missing file fails here.
+    for acc, kind, rec in _fixture_entries():
+        assert (REPO_ROOT / rec["path"]).is_file(), (
+            f"dangling manifest path for {acc}/{kind}: {rec['path']}"
+        )
+
+
+def test_manifest_sha256_matches_files():
+    # Recompute hashes from committed bytes — the independent integrity check
+    # against the literals recorded at retrieval time (manifest wins as source).
+    for acc, kind, rec in _fixture_entries():
+        raw = (REPO_ROOT / rec["path"]).read_bytes()
+        assert hashlib.sha256(raw).hexdigest() == rec["sha256"], (
+            f"SHA256 drift for {acc} {kind} ({rec['path']})"
+        )
+
+
+def test_manifest_fields_wellformed():
+    m = _manifest()
+    assert m["schema_version"] == "1"
+    assert _is_iso_date(m["generated"])
+    assert len(m["fixtures"]) == 4
+    for acc, kind, rec in _fixture_entries():
+        assert rec["source_url"].startswith("https://"), acc
+        assert _is_iso_date(rec["retrieved"]), (acc, kind)
+        assert SHA256_RE.match(rec["sha256"]), (acc, kind)
+        assert rec["path"], (acc, kind)
+        if kind == "pdb":
+            assert rec["pdb_id"], acc
+            assert rec["pdb_id"] in rec["source_url"]
+
+
+# ---- fixture file sanity (AC-5, format conventions) --------------------------
+
+@pytest.mark.parametrize("acc", sorted(EXPECTED_ACCESSIONS))
+def test_fasta_files_selfconsistent(acc):
+    text = (FIXTURES / "fasta" / f"{acc}.fasta").read_text(encoding="utf-8")
+    lines = [ln for ln in text.splitlines() if ln]
+    assert lines[0].startswith(">"), acc
+    assert acc in lines[0], f"FASTA header lacks accession {acc}: {lines[0]}"
+    assert len(lines) >= 2, f"no sequence lines for {acc}"
+
+
+@pytest.mark.parametrize("acc", sorted(EXPECTED_ACCESSIONS))
+def test_pdb_files_nonempty_with_atom_records(acc):
+    text = (FIXTURES / "pdb" / f"{acc}.pdb").read_text(encoding="utf-8")
+    atom_lines = [ln for ln in text.splitlines() if ln.startswith("ATOM")]
+    assert atom_lines, f"no ATOM records in {acc}.pdb (truncated or error page?)"
