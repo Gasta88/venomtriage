@@ -39,6 +39,17 @@ def _build_parser():
              "over every panel row",
     )
     validate.add_argument("--panel", required=True)
+
+    run = subparsers.add_parser(
+        "run",
+        help="validate the panel, then generate the report (stubbed "
+             "until the report slice)",
+    )
+    run.add_argument("--panel", required=True)
+    run.add_argument("--out", required=True)
+    # FR-6: `run` performs no network I/O by construction — the flag is
+    # accepted and documented, not a switch that could turn I/O on.
+    run.add_argument("--offline", action="store_true")
     return parser
 
 
@@ -65,6 +76,22 @@ def _cmd_validate(panel):
     return 0
 
 
+def _cmd_run(panel, out):
+    """Validate, then the stub-report notice (FR-5, D-3).
+
+    `--out` is declarative in this slice: the stub names the directory,
+    writes no files and creates no directories — the report-generation
+    slice owns that contract. A validate failure never reaches the stub.
+    """
+    rc = _cmd_validate(panel)
+    if rc != 0:
+        print("run: FAILED — validate errors; report stub not reached")
+        return rc
+    print(f"run: report generation is stubbed — no files written to {out} "
+          "(report is a separate slice)")
+    return 0
+
+
 def main(argv=None):
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -74,6 +101,8 @@ def main(argv=None):
         return 1
     if args.command == "validate":
         return _cmd_validate(args.panel)
+    if args.command == "run":
+        return _cmd_run(args.panel, args.out)
     # Unreachable while every subcommand is dispatched above.
     raise AssertionError(f"unhandled subcommand: {args.command!r}")
 
