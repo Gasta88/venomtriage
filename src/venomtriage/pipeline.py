@@ -7,12 +7,14 @@ inside test helpers (findings.md C-3); this module is the promote.
 
 Contract (root decisions.md, 2026-12-02 CLI orchestration entry):
 
-* **collect-all** (D-1): every (row × family) cell runs; each breach
-  becomes one ``"{accession}: {family}: {detail}"`` error string in
-  panel-row order. A row whose **composition** cell fails short-circuits
-  its downstream cells — the mature chain those families consume is
-  exactly what failed validation, so re-reporting it under other
-  families would be derivative noise, not an independent finding.
+* **collect-all** (D-1): every (row × family) cell runs — across rows
+  never fail-fast, and independent family breaches on one row are each
+  reported; each breach becomes one ``"{accession}: {family}: {detail}"``
+  error string in panel-row order. Sole exception: a row whose
+  **composition** cell fails short-circuits its downstream cells — the
+  mature chain those families consume is exactly what failed validation,
+  so re-reporting it under other families would be derivative noise, not
+  an independent finding.
 * **empty panel is an error** (D-2): a header-only panel refuses the
   silent pass (provenance policy, findings.md §2.12).
 * **data problems never raise**: missing panel, missing fixture files

@@ -1,8 +1,8 @@
 """CLI entry point (issue-5 FR-1/FR-3).
 
 argparse surface: root parser with `--version` plus the `validate` /
-`run` / `fetch` subcommands. `main(argv=None) -> int`
-returns exit codes — the setuptools console-script wrapper and the
+`run` / `fetch` subcommands. `main(argv=None) -> int` returns exit
+codes — the setuptools console-script wrapper and the
 `python -m` guard apply `sys.exit`, matching the pinned smoke contracts
 (findings.md §2.9 / C-5):
 
