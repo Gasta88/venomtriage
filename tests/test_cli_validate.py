@@ -102,3 +102,43 @@ def test_validate_output_is_deterministic():
     second = _cli("validate", "--panel", PANEL)
     assert first.returncode == second.returncode == 0
     assert first.stdout == second.stdout
+
+
+# ---- NOTE channel at the process boundary (FR-8/DEC-i, exit-code-neutral) -----
+
+_ONE_TO_THREE = {
+    "A": "ALA", "R": "ARG", "N": "ASN", "D": "ASP", "C": "CYS",
+    "Q": "GLN", "E": "GLU", "G": "GLY", "H": "HIS", "I": "ILE",
+    "L": "LEU", "K": "LYS", "M": "MET", "F": "PHE", "P": "PRO",
+    "S": "SER", "T": "THR", "W": "TRP", "Y": "TYR", "V": "VAL",
+}
+
+
+def test_validate_prints_note_lines_without_failing(tmp_path):
+    # SEQRES-only mini-PDB for P45639 (no ATOM records): every position is
+    # unresolved → NOTE line on stdout, exit stays 0 (DEC-i).
+    lines = (
+        REPO_ROOT / "data" / "fixtures" / "fasta" / "P45639.fasta"
+    ).read_text(encoding="utf-8").splitlines()
+    mature = "".join(ln.strip() for ln in lines if not ln.startswith(">"))
+    names = [_ONE_TO_THREE[r] for r in mature]
+    pdb_lines = [f"DBREF  TST A 1 {len(names)} UNP P45639 1 {len(names)}"]
+    for ser, start in enumerate(range(0, len(names), 13), start=1):
+        block = "".join(f"{n:<4}" for n in names[start:start + 13])
+        pdb_lines.append(f"SEQRES {ser:>3} A {len(names):>4}  {block}".rstrip())
+    pdb = tmp_path / "gap.pdb"
+    pdb.write_text("\n".join(pdb_lines) + "\n", encoding="utf-8")
+    panel = tmp_path / "panel.tsv"
+    panel.write_text(
+        "accession\tprotein_name\torganism\tfasta_path\tpdb_path\n"
+        f"P45639\tChlorotoxin\tLeiurus quinquestriatus\t"
+        f"data/fixtures/fasta/P45639.fasta\t{pdb}\n",
+        encoding="utf-8",
+    )
+
+    result = _cli("validate", "--panel", str(panel))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "validate: NOTE — P45639: pdb-chains: 36 unresolved " \
+        "mature positions" in result.stdout
+    assert "validate: PASS — 1 accessions × 3 families" in result.stdout
+    assert "ERROR" not in result.stdout
