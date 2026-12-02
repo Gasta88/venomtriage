@@ -201,6 +201,16 @@ def test_malformed_bond_shape_raises_invariant_error():
         validate_disulfides("CC", [42])
 
 
+def test_non_str_chain_or_non_int_position_raises_invariant_error():
+    # Site-shape contract: each site must be (str chain, int position).
+    # A string or float position must raise InvariantError naming the bond,
+    # not a bare TypeError.
+    with pytest.raises(InvariantError, match="disulfide annotation"):
+        validate_disulfides("CC", [(("", "1"), ("", 2))])
+    with pytest.raises(InvariantError, match="disulfide annotation"):
+        validate_disulfides("CC", [(("", 1.0), ("", 2))])
+
+
 def test_site_tuple_shape_accepted():
     # Bond-shape contract: ((chain, i), (chain, j)) is accepted verbatim.
     # FR-7: an other-chain-only bond is excluded from the arithmetic and

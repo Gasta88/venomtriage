@@ -74,7 +74,8 @@
   "annotations": [
     {
       "path": "data/fixtures/disulfides.tsv",
-      "description": "UniProt FT DISULFID features per panel accession (issue-3 AC-6 authoritative annotation, DEC-g); positions verbatim in UniProt precursor numbering; partner_chain 'B' rows from /note 'Interchain (with C-N); in homodimer'.",
+      "description": "UniProt FT DISULFID features per panel accession (issue-3 AC-6 authoritative annotation, DEC-g); positions verbatim in UniProt precursor numbering; partner_chain 'B' rows from /note 'Interchain (with C-N); in homodimer'. Per-accession endpoints are recorded in source_urls (an extension to DEC-a's per-file source_url).",
+      "source_url": "https://rest.uniprot.org/uniprotkb/stream?format=txt&query=accession:P60615+OR+accession:P01391+OR+accession:P01398+OR+accession:P45639",
       "source_urls": {
         "P01391": "https://rest.uniprot.org/uniprotkb/P01391.txt",
         "P60615": "https://rest.uniprot.org/uniprotkb/P60615.txt",
