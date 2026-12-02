@@ -14,9 +14,11 @@ import pytest
 
 from venomtriage.errors import InvariantError
 from venomtriage.invariants.composition import (
+    COMPOSITION_SCHEMA,
     check_composition,
     composition,
     resolve_mature,
+    validate_composition_table,
 )
 from venomtriage.invariants.parsers import parse_fasta
 
@@ -156,3 +158,37 @@ def test_invariant_error_is_not_plain_valueerror():
         composition("ACDX")
     assert not isinstance(excinfo.value, ValueError)
     assert not isinstance(excinfo.value, AssertionError)
+
+
+# ---- seam E: composition table + schema validation ---------------------------
+
+def _wellformed_rows(acc="P45639"):
+    # Composition output emitted as table rows (FR-7 shape).
+    mature = resolve_mature(
+        parse_fasta(FIXTURES / "fasta" / f"{acc}.fasta"), _offsets()[acc]
+    )
+    return [{"residue": r, "count": c} for r, c in sorted(composition(mature).items())]
+
+
+def test_validate_composition_table_passes():
+    validate_composition_table(_wellformed_rows())  # AC-6: no raise
+    assert COMPOSITION_SCHEMA["columns"] == ["residue", "count"]
+
+
+def test_validate_composition_table_missing_column_raises():
+    rows = [{"residue": "A"}]  # 'count' missing
+    with pytest.raises(InvariantError, match="column"):
+        validate_composition_table(rows)
+
+
+def test_validate_composition_table_wrong_type_raises():
+    rows = [{"residue": "A", "count": "3"}]  # str, not int
+    with pytest.raises(InvariantError, match="type"):
+        validate_composition_table(rows)
+
+
+def test_validate_composition_table_out_of_range_raises():
+    with pytest.raises(InvariantError, match="range"):
+        validate_composition_table([{"residue": "Z", "count": 1}])
+    with pytest.raises(InvariantError, match="range"):
+        validate_composition_table([{"residue": "A", "count": -1}])
