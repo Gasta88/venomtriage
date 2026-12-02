@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from venomtriage.errors import InvariantError
-from venomtriage.invariants.parsers import parse_fasta
+from venomtriage.invariants.parsers import parse_fasta, parse_uniprot_tsv
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = REPO_ROOT / "data" / "fixtures"
@@ -40,3 +40,25 @@ def test_parse_fasta_missing_header_raises(tmp_path):
     bad.write_text("ACDEFGHIK\n", encoding="utf-8")
     with pytest.raises(InvariantError, match="header"):
         parse_fasta(bad)
+
+
+# DEC-a panel.tsv header (findings.md §2.5) — column order is contractual.
+PANEL_COLUMNS = ["accession", "protein_name", "organism", "fasta_path", "pdb_path"]
+# AC-4 accession literals (findings.md §2.5).
+PANEL_ACCESSIONS = {"P60615", "P01391", "P01398", "P45639"}
+
+
+def test_parse_uniprot_tsv_returns_four_rows():
+    rows = parse_uniprot_tsv(FIXTURES / "panel.tsv")
+    assert len(rows) == 4
+    assert {r["accession"] for r in rows} == PANEL_ACCESSIONS
+    for row in rows:
+        assert list(row) == PANEL_COLUMNS
+
+
+def test_parse_uniprot_tsv_field_count_mismatch_raises(tmp_path):
+    header = "\t".join(PANEL_COLUMNS)
+    bad = tmp_path / "short.tsv"
+    bad.write_text(f"{header}\nP1\tname\torg\n", encoding="utf-8")
+    with pytest.raises(InvariantError, match="field"):
+        parse_uniprot_tsv(bad)
