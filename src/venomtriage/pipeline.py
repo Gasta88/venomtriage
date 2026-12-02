@@ -142,6 +142,8 @@ def validate_panel(panel_path, repo_root):
         rows = parse_uniprot_tsv(panel_path)
     except FileNotFoundError:
         return ValidationResult(0, [f"panel not found: {panel_path}"], [])
+    except (OSError, UnicodeDecodeError) as exc:
+        return ValidationResult(0, [f"panel: {exc}"], [])
     except InvariantError as exc:
         return ValidationResult(0, [f"panel: {exc}"], [])
     if not rows:
@@ -158,7 +160,14 @@ def validate_panel(panel_path, repo_root):
 
     try:
         offsets = _manifest_offsets(repo_root)
-    except (FileNotFoundError, json.JSONDecodeError, KeyError) as exc:
+    except (
+        FileNotFoundError,
+        json.JSONDecodeError,
+        KeyError,
+        OSError,
+        UnicodeDecodeError,
+        TypeError,
+    ) as exc:
         return ValidationResult(0, [f"manifest: {exc}"], [])
     errors = []
     notes = []
