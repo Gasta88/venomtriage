@@ -71,6 +71,11 @@ def parse_pdb_ssbonds(path, chain=None):
         if not line.startswith("SSBOND"):
             continue
         parts = line.split()
+        if len(parts) < 8:
+            raise InvariantError(
+                f"SSBOND record has {len(parts)} field(s), expected at "
+                f"least 8: {line!r}"
+            )
         if parts[2] != "CYS" or parts[5] != "CYS":
             raise InvariantError(
                 f"SSBOND record names non-CYS residue "
@@ -80,8 +85,13 @@ def parse_pdb_ssbonds(path, chain=None):
         if key in seen:
             continue
         seen.add(key)
-        site1 = CysSite(parts[3], int(parts[4]))
-        site2 = CysSite(parts[6], int(parts[7]))
+        try:
+            site1 = CysSite(parts[3], int(parts[4]))
+            site2 = CysSite(parts[6], int(parts[7]))
+        except ValueError:
+            raise InvariantError(
+                f"SSBOND record has a non-numeric residue number: {line!r}"
+            ) from None
         if chain is None:
             bonds.append(Disulfide(site1, site2))
             continue

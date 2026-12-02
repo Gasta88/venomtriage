@@ -93,9 +93,21 @@ def _coerce_bond(bond):
     """
     if isinstance(bond, Disulfide):
         return bond
-    left, right = bond
+    try:
+        left, right = bond
+    except (TypeError, ValueError):
+        raise InvariantError(
+            f"malformed disulfide annotation {bond!r}: expected a 2-item "
+            f"bond (Disulfide, (i, j), or ((chain, i), (chain, j)))"
+        ) from None
     if isinstance(left, int) and isinstance(right, int):
         return intrachain(left, right)
+    for site in (left, right):
+        if not (isinstance(site, (tuple, list)) and len(site) == 2):
+            raise InvariantError(
+                f"malformed disulfide annotation {bond!r}: expected a "
+                f"2-item bond (Disulfide, (i, j), or ((chain, i), (chain, j)))"
+            )
     return Disulfide(CysSite(*left), CysSite(*right))
 
 
