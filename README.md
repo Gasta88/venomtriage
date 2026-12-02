@@ -29,7 +29,7 @@ deterministic: identical checkout ⇒ identical stdout and exit code
 
 | command | flags | behavior |
 |---------|-------|----------|
-| `venomtriage validate --panel PATH` | `--panel` (required) | Runs all three invariant families — composition, disulfides, pdb-chains — over every panel row; **collects all** failures, never fail-fast (D-1). |
+| `venomtriage validate --panel PATH` | `--panel` (required) | Runs all three invariant families — composition, disulfides, pdb-chains — over every panel row; **collects all** failures, never fail-fast (D-1) — sole exception: a row whose **composition** cell fails short-circuits that row's disulfides/pdb-chains cells (they consume the rejected mature chain, so their errors would be derivative noise); other rows still run every cell. |
 | `venomtriage run --offline --panel PATH --out DIR` | `--panel`, `--out` (required), `--offline` (accepted; `run` is offline by construction) | Executes the validate pipeline, then prints a stub-report notice. `--out` is **declarative**: no files are written and no directories created — report generation is a separate slice. |
 | `venomtriage fetch --panel PATH` | `--panel` (required) | Stub: prints a message, performs no network I/O, and never reads the panel bytes (real fetch deferred to Phase 2+). |
 | `venomtriage --version` | — | Prints `venomtriage 0.1.0`, exit 0. |
