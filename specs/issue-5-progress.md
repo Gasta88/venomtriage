@@ -75,6 +75,8 @@
 | S7 | stdlib trace coverage | cli 94.4% → gaps found | +NOTE-line seam-R pin, +manifest-missing & header-less seam-S pins |
 | S7 | coverage re-run | cli 96.3%, pipeline 100%, total 98.3% | — |
 | S7 | pytest tests/ (final) | 230 passed, compile OK | self-caught vacuous assert fixed (see Errors) |
+| Gate | make ci (post self-review) | **230 passed in 4.85s / 5.3s wall**, compile OK | — |
+| Gate | pip install -e . + console script | `--version`/`validate`/`fetch` all behave per contract | — |
 
 ## Errors
 | Phase | Error | Attempt | Resolution |
