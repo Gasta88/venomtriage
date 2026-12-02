@@ -73,3 +73,76 @@ Rationale: Measurement on committed bytes shows the light spec's AC-6 cannot be 
 Alternatives considered: (A) UniProt `FT DISULFID` only (rejected as the immediate source — `rest.uniprot.org` is UNRESOLVED/403 from the sandbox per issue-1 extdocs, so it would block the whole slice on an unavailable fetch); (B) SSBOND only, with AC-6 deleted from the light spec (rejected — silently discards an acceptance criterion and asserts a negative about UniProt data nobody has fetched); (C) special-case P01391 to report `partial` (rejected outright — that is exactly the silent normalization the issue's own constraint forbids).
 Learned: Chain filtering is mandatory, not optional — 1ABT chain B is a *different* accession (P02710, *Torpedo* AChR α-chain) co-crystallized with α-bungarotoxin, and 1KBA lists two DBREF rows (A and B) for one accession. Two fixtures are multi-model NMR (1ABT 4 models, 1CHL 7) but their `SSBOND` records sit in the header before the first `MODEL`, so per-model duplication must be guarded against, not assumed away.
 Scope: `src/venomtriage/invariants/pdb_records.py`, `src/venomtriage/invariants/disulfides.py`, `data/fixtures/**` (only if `disulfides.tsv` is added, per DEC-a), `tests/test_invariants_disulfide_panel.py`, the future UniProt-fetch issue, and every later slice that consumes `AnnotationConfidence`.
+
+---
+
+## 2026-12-02 — Chain identity is strict SEQRES==mature equality, established by scan, never by letter/ID
+
+Issue: 4
+Decision: `verify_chain_identity(pdb_chain_seq, mature_seq)` requires **exact string equality** (uppercase one-letter codes, no normalization, no containment, no similarity threshold); any deviation raises `InvariantError` naming lengths and first divergence index. `select_toxin_chain(path, mature_seq)` finds the chain by **scanning all parsed SEQRES chains** for that equality — chain letters, PDB IDs and DBREF annotations are never inputs to the identity decision (DBREF may only cross-check a result, and ambiguity resolves via DEC-d's first-listed rule only when DBREF names the same accession for the colliding chains, logged as a finding).
+Rationale: The light spec makes identity an invariant — "sequence match required, not assumed" — and the motivating failure (1YI7 is a *Clostridium* xylosidase, not α-bungarotoxin) is exactly the class that containment/threshold semantics would let through. SEQRES is the deposited full chain, so equality is the honest contract; strict-by-default with explicit, auditable relaxation is the DEC-f posture.
+Alternatives considered: (B) contiguous-subsequence containment (rejected — accepts mutant/partial constructs as identity); (C) percent-identity threshold (rejected — non-deterministic intent, magic number).
+Scope: `src/venomtriage/invariants/pdb_chains.py`, every later issue that selects or trusts a PDB chain (structure metrics, SASA adapters, report generation) must consume `select_toxin_chain`/`verify_chain_identity` rather than hard-coded chain letters.
+
+---
+
+## 2026-12-02 — Residue numbering bridge: SEQRES-anchored, per-residue identity-verified
+
+Issue: 4
+Decision: `map_residues(path, mature_seq)` maps ATOM residues via **`mature_pos = resSeq − seqres_first + 1`**, where `seqres_first` is the matched chain's first SEQRES seqNum read from the file (canonical PDB rule: ATOM resSeq ≡ SEQRES seqNum; the formula is convention-agnostic because it re-anchors on the file's own numbering). Every mapped residue is **verified** against the mature sequence (three-letter→one-letter via the module's `THREE_TO_ONE`; out-of-range or identity contradiction raises `InvariantError` — resolved residues must be ⊆ mature). Multi-model repeats dedupe by resSeq (cross-model resName conflict raises); altLoc not in `(' ', 'A')` is skipped; non-blank insertion codes raise; unknown residue names (MSE/UNK/…) raise; HETATM/coordinates are never parsed. A chain with zero ATOM records yields an empty numbering map and **all positions unresolved — reported, not raised**.
+Rationale: Trusting DBREF/`pdb_to_unp_offset` arithmetic without verification would *assume* the very bridge the issue exists to prove (same failure mode as the 1YI7 audit finding); best-fit alignment search can silently mis-align. Anchoring on SEQRES and confirming every residue makes a wrong shift structurally loud. Reporting (not raising) on gaps matches the light-spec goal "report unresolved positions" and DEC-f's flags-never-repair rule.
+Alternatives considered: (B) DBREF-offset trust (rejected — unverified assumption); (C) shift-search alignment (rejected — silent mis-alignment risk).
+Scope: `src/venomtriage/invariants/pdb_chains.py` (`map_residues`), and every later structure-consuming slice (SASA adapters, disulfide↔structure cross-checks, report generation) which must take mature positions from `ResidueMap.numbering`, never raw PDB resSeq.
+
+---
+
+## 2026-12-02 — Non-panel structure fixtures live in `data/fixtures/structures/` with a manifest `structures` array
+
+Issue: 4
+Decision: PDB entries used as **test cases rather than accession-keyed protein fixtures** (2QC1 = α-bungarotoxin in an AChR complex; 1YI7 = permanent wrong-PDB negative) are committed at `data/fixtures/structures/{PDBID}.pdb` and recorded in a new top-level `manifest.json` array `"structures"` with DEC-a's per-file provenance shape `{path, pdb_id, source_url, retrieved, sha256}` plus a `purpose` field. `schema_version` stays `"1"` (additive change); `panel.tsv` and the `fixtures` array are untouched — one row per accession (DEC-a) cannot host a second PDB for P60615 or a non-venom entry.
+Rationale: `tests/test_fixtures.py::test_manifest_covers_all_fixture_paths` globs `data/fixtures/pdb/*.pdb` and asserts exact manifest equality, and `test_manifest_fields_wellformed` asserts each `fixtures[]` path stem == accession — placing 2QC1/1YI7 in `pdb/` would break two green tests and violate DEC-a naming; synthesizing bytes in tests would violate "never fabricate fixtures" (issue-1 extdocs) and destroy the permanent-regression value of the real 1YI7. A separate directory + array keeps every committed byte hashed and auditable while leaving the panel contract intact.
+Alternatives considered: (B) `pdb/` + edit `test_fixtures.py` (rejected — churns a green contract test for data that isn't accession-keyed); (C) no committed fixtures, hand-built bytes only (rejected — the 1YI7 case must stay a *real* wrong-PDB, per the light spec's "permanent test" constraint).
+Scope: `data/fixtures/structures/**`, `data/fixtures/manifest.json`, `tests/test_invariants_structure_panel.py`, and every later issue that adds complex/negative structure fixtures — do not extend the `pdb/` glob; `test_fixtures.py` stays unmodified.
+
+---
+
+## 2026-12-02 — 2QC1's toxin is the P60616 isoform: keep DEC-h strict, select against the correct mature chain
+
+Issue: 4
+Decision: The fetched `2QC1.pdb` contradicts the light spec's implicit premise that its
+toxin chain is the panel's P60615 α-bungarotoxin. Evidence (fetched 2026-12-02,
+`https://files.rcsb.org/download/2QC1.pdb`): chain A SEQRES is 74 residues differing
+from `resolve_mature(P60615, 21)` at exactly one position — mature position 31,
+`A` (P60615) vs `V` (2QC1) — and its `DBREF  2QC1 A    1    74  UNP    P60616
+NXL1V_BUNMU     22     95` names **P60616 = "Alpha-bungarotoxin isoform V31"**; chain B
+is the mouse AChR α-subunit (P04756). Ruling: **DEC-h strict equality is NOT relaxed.**
+AC-4 ("2QC1 chain selection resolves to the correct toxin chain") is satisfied on the
+named entry with the *correct* mature chain: `select_toxin_chain(2QC1.pdb,
+resolve_mature(parse_fasta(P60616.fasta), 21)) == "A"` and never `"B"`, with
+`P60616.fasta` committed under `data/fixtures/structures/` and provenance-recorded in
+the manifest `structures` array (UniProt-derived mature boundary FT SIGNAL 1..21 /
+CHAIN 22..95, i.e. the same 0-indexed offset 21 as P60615, gated by the DEC-e-style
+equivalence `P60616 precursor[21:] == 2QC1 chain A SEQRES`, verified true at fetch time).
+The P60615-vs-2QC1 rejection becomes a **permanent strict-identity test**: selecting the
+panel mature chain against 2QC1 raises `InvariantError` — a near-identical isoform in an
+entry titled "…BOUND TO ALPHA-BUNGAROTOXIN" must not be accepted by sequence-identity
+assumption. Verified alternatives that *do* carry the exact P60615 mature chain in a
+complex (1HC9 chain B, 8DA1 chain I, 6UWZ chains F+G) are recorded here as evidence only;
+no extra structure fixture is committed for them.
+Rationale: The light spec's own constraint is "chain identity is an invariant: sequence
+match required, not assumed" — 2QC1 is a second, independent instance of the 1YI7 error
+class (right-looking structure, wrong sequence), so relaxing equality to make the
+positive case pass would delete the invariant the issue exists to enforce. Substituting
+another PDB ID would abandon the entry the acceptance criterion names. Option C keeps
+both the letter of DEC-h and the substance of AC-4, and every expected value stays
+traceable to committed, provenance-pinned bytes.
+Alternatives considered: (A) relax DEC-h to containment/percent-identity or add an
+`allow_variant` opt-in (rejected — 98.6% identity is precisely what a threshold admits;
+DEC-h's stated rationale names this class); (B) substitute 1HC9/8DA1/6UWZ as "the" AC-4
+complex (rejected as the primary route — the light spec names 2QC1, and its isoform
+finding is more valuable as a permanent negative than as a swapped-out positive);
+(C) hard-code the P60616 mature sequence as a test literal (rejected — unauditable;
+DEC-a requires fetched annotation to be committed and hashed).
+Scope: `data/fixtures/structures/**`, `data/fixtures/manifest.json` (`structures` array),
+`tests/test_invariants_structure_panel.py`, and every later structure-consuming slice
+(SASA, physchem, report) that resolves a PDB chain to an accession.
