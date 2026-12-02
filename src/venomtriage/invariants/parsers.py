@@ -5,6 +5,7 @@ Promotes the FASTA-parse idiom already committed in
 function so production and tests share one parser. No network access.
 """
 
+import csv
 from pathlib import Path
 
 from venomtriage.errors import InvariantError
@@ -25,3 +26,27 @@ def parse_fasta(path):
     if not sequence:
         raise InvariantError(f"FASTA file has no sequence after the header: {path}")
     return sequence
+
+
+def parse_uniprot_tsv(path):
+    """Return the data rows of a UniProt-style TSV as a list of dicts.
+
+    Row 0 is the header and supplies the dict keys (DEC-a: ``accession``,
+    ``protein_name``, ``organism``, ``fasta_path``, ``pdb_path``). Raises
+    ``InvariantError`` when a data row's field count differs from the header
+    column count (FR-2).
+    """
+    with Path(path).open(newline="", encoding="utf-8") as handle:
+        rows = [row for row in csv.reader(handle, delimiter="\t") if row]
+    if not rows:
+        raise InvariantError(f"TSV file is empty (no header): {path}")
+    header = rows[0]
+    records = []
+    for row in rows[1:]:
+        if len(row) != len(header):
+            raise InvariantError(
+                f"TSV row field count {len(row)} != header column count "
+                f"{len(header)}: {row}"
+            )
+        records.append(dict(zip(header, row)))
+    return records
