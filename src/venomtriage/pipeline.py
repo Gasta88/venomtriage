@@ -34,9 +34,12 @@ from venomtriage.invariants import (
     check_composition,
     composition,
     parse_fasta,
+    parse_pdb_ssbonds,
     parse_uniprot_tsv,
+    pdb_chain_for_accession,
     resolve_mature,
     validate_composition_table,
+    validate_disulfides,
 )
 
 # DEC-a: the manifest is part of the committed fixture layout; its
@@ -89,6 +92,18 @@ def _validate_composition(acc, row, repo_root, offsets):
     return mature
 
 
+def _validate_disulfides(acc, row, repo_root, mature):
+    """Issue-3 pipeline (FR-2b, DEC-f/DEC-g): the committed SSBOND records
+    of the DBREF-selected chain must pair the mature cysteine framework
+    exactly — strict default (``allow_partial=False``), safe because the
+    panel data classifies all four entries ``annotated`` (findings §2.10).
+    """
+    pdb_path = repo_root / row["pdb_path"]
+    chain = pdb_chain_for_accession(pdb_path, acc)
+    bonds = parse_pdb_ssbonds(pdb_path, chain)
+    validate_disulfides(mature, bonds)
+
+
 def validate_panel(panel_path, repo_root):
     """Run the invariant families over every panel row; collect findings.
 
@@ -122,5 +137,9 @@ def validate_panel(panel_path, repo_root):
             checked += 1
             continue  # downstream families consume `mature` — D-1 note
         checked += 1
-        # `mature` feeds the disulfide + pdb-chains families (S2/S3).
+        try:
+            _validate_disulfides(acc, row, repo_root, mature)
+        except (InvariantError, FileNotFoundError) as exc:
+            errors.append(f"{acc}: disulfides: {exc}")
+        checked += 1
     return ValidationResult(checked, errors, notes)
