@@ -1,16 +1,82 @@
-"""CLI entry point."""
+"""CLI entry point (issue-5 FR-1/FR-3).
+
+argparse surface: root parser with `--version` plus the `validate`
+subcommand (S5 adds `run`, S6 adds `fetch`). `main(argv=None) -> int`
+returns exit codes — the setuptools console-script wrapper and the
+`python -m` guard apply `sys.exit`, matching the pinned smoke contracts
+(findings.md §2.9 / C-5):
+
+* `venomtriage --version` → stdout `venomtriage 0.1.0`, exit 0;
+* `venomtriage` (no args) → **stdout** `Usage: venomtriage [--version]
+  <command>`, exit 1 — argparse's stderr/rc-2 default is reserved for
+  invalid flags/subcommands only (FR-3);
+* invalid flag / unknown subcommand → argparse usage on stderr, exit 2.
+
+Stdlib-only (FR-11); orchestration lives in `venomtriage.pipeline`
+(D-5), the CLI owns parsing and exit codes.
+"""
+
+import argparse
+import sys
+from pathlib import Path
 
 from venomtriage import __version__
+from venomtriage.pipeline import validate_panel
 
 
-def main():
-    import sys
-    if len(sys.argv) > 1 and sys.argv[1] == "--version":
-        print(f"venomtriage {__version__}")
-        sys.exit(0)
-    print("Usage: venomtriage [--version] <command>")
-    sys.exit(1)
+def _build_parser():
+    parser = argparse.ArgumentParser(prog="venomtriage")
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"venomtriage {__version__}",
+    )
+    subparsers = parser.add_subparsers(dest="command")
+
+    validate = subparsers.add_parser(
+        "validate",
+        help="run composition, disulfide and PDB-chain invariants "
+             "over every panel row",
+    )
+    validate.add_argument("--panel", required=True)
+    return parser
+
+
+def _cmd_validate(panel):
+    """Map `ValidationResult` to the documented stdout lines + exit code.
+
+    Order is fixed (determinism NFR): ERROR lines (panel-row × family
+    order, D-1), then NOTE lines (FR-8, exit-code-neutral), then the
+    PASS/FAIL summary. On a PASS no cell was short-circuited, so
+    `checked // 3` is exactly the row count.
+    """
+    result = validate_panel(Path(panel), Path.cwd())
+    for error in result.errors:
+        print(f"validate: ERROR — {error}")
+    for note in result.notes:
+        print(f"validate: NOTE — {note}")
+    if result.errors:
+        print(f"validate: FAIL — {len(result.errors)} error(s)")
+        return 1
+    print(
+        f"validate: PASS — {result.checked // 3} accessions × 3 families "
+        "(composition, disulfides, pdb-chains)"
+    )
+    return 0
+
+
+def main(argv=None):
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.command is None:
+        # Preserved C-5 contract: legacy usage line on stdout, exit 1.
+        print("Usage: venomtriage [--version] <command>")
+        return 1
+    if args.command == "validate":
+        return _cmd_validate(args.panel)
+    # Unreachable while every subcommand is dispatched above.
+    raise AssertionError(f"unhandled subcommand: {args.command!r}")
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
