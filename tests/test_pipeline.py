@@ -44,14 +44,16 @@ def _mature_of(acc):
 # ---- committed panel: all rows pass the composition family -------------------
 
 def test_committed_panel_passes_with_no_errors():
-    # C-6 (independent literals from tests/test_invariants_panel.py):
-    # 4 accessions × families actually run, zero errors on committed data.
+    # C-6 (independent literals from tests/test_invariants_panel.py and
+    # tests/test_invariants_disulfide_panel.py — mature lengths
+    # 74/71/66/36; Cys 10/10/10/8; SSBOND bonds 5/5/5/4; confidence
+    # `annotated`): committed data ⇒ zero errors, every cell ran.
     result = validate_panel(PANEL, REPO_ROOT)
     assert isinstance(result, ValidationResult)
     assert result.errors == []
-    # S1 scope: composition family only (4 rows × 1 family). S2/S3 extend
-    # this to ×2 and ×3 families.
-    assert result.checked == 4
+    # S2 scope: composition + disulfides (4 rows × 2 families). S3 extends
+    # to ×3 families (checked == 12).
+    assert result.checked == 8
     assert result.notes == []
 
 
@@ -99,3 +101,31 @@ def test_missing_panel_file_is_an_error_not_a_traceback(tmp_path):
     assert "panel not found" in result.errors[0]
     assert str(missing) in result.errors[0]
     assert result.checked == 0
+
+
+# ---- disulfide breach: DEC-f count-mismatch rule, strict default -------------
+
+def test_odd_cys_count_yields_one_disulfide_error(tmp_path):
+    # C-6: committed P01391 has 10 Cys and 5 SSBOND bonds (fully paired).
+    # Mutating one NON-Cys residue to C gives 11 Cys vs 2·5 = 10 consumed
+    # endpoints — the DEC-f under-count raise in strict mode (the CLI is a
+    # caller, so allow_partial stays False; findings.md §2.11 DEC-f table).
+    mature = _mature_of("P01391")
+    index = next(i for i, r in enumerate(mature) if r not in "C")
+    mutated = mature[:index] + "C" + mature[index + 1:]
+    fasta = tmp_path / "P01391.fasta"
+    fasta.write_text(f">sp|P01391|mutant\n{mutated}\n", encoding="utf-8")
+    panel = _write_panel(
+        tmp_path,
+        [f"P01391\tAlpha-cobratoxin\tNaja kaouthia\t{fasta}\t"
+         "data/fixtures/pdb/P01391.pdb"],
+    )
+
+    result = validate_panel(panel, REPO_ROOT)
+
+    assert len(result.errors) == 1
+    assert re.search(
+        r"P01391: disulfides: disulfide count .* != 11 mature Cys",
+        result.errors[0],
+    )
+    assert result.checked == 2  # composition passed, disulfides ran + failed
