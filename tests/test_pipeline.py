@@ -51,10 +51,11 @@ def test_committed_panel_passes_with_no_errors():
     result = validate_panel(PANEL, REPO_ROOT)
     assert isinstance(result, ValidationResult)
     assert result.errors == []
-    # S2 scope: composition + disulfides (4 rows × 2 families). S3 extends
-    # to ×3 families (checked == 12).
-    assert result.checked == 8
-    assert result.notes == []
+    # S3 scope: all three families (4 rows × 3 families).
+    assert result.checked == 12
+    # C-7/DEC-i: panel `unresolved` counts are deliberately NOT pinned
+    # anywhere in the repo — notes may be empty or not, but they never
+    # add errors (measured and recorded in specs/issue-5-progress.md).
 
 
 # ---- composition breach: exactly one error naming accession + family ---------
@@ -123,9 +124,123 @@ def test_odd_cys_count_yields_one_disulfide_error(tmp_path):
 
     result = validate_panel(panel, REPO_ROOT)
 
-    assert len(result.errors) == 1
+    # D-1 collect-all: the mutation breaches BOTH families that consume the
+    # mature sequence — disulfides (DEC-f count) and pdb-chains (DEC-h
+    # identity), one ERROR line per family in fixed family order.
+    assert len(result.errors) == 2
     assert re.search(
         r"P01391: disulfides: disulfide count .* != 11 mature Cys",
         result.errors[0],
     )
-    assert result.checked == 2  # composition passed, disulfides ran + failed
+    assert re.search(r"P01391: pdb-chains: ", result.errors[1])
+    assert result.checked == 3  # composition passed; both cells ran + failed
+
+
+# ---- pdb-chains breach: 1YI7 permanent wrong-PDB negative (DEC-k) -------------
+
+def test_wrong_pdb_row_yields_disulfide_and_pdb_chain_errors(tmp_path):
+    # Issue-4 permanent negative: 1YI7 (Clostridium xylosidase, carries MSE,
+    # DBREF names Q97DM1) pointed at the real P60615 FASTA from a tmp panel —
+    # reads committed bytes, commits nothing (S3 brief). Composition passes;
+    # disulfides (no DBREF names P60615) and pdb-chains (unknown residue MSE)
+    # each raise → two ERROR lines, one per family, fixed family order
+    # (D-1 + determinism NFR).
+    panel = _write_panel(
+        tmp_path,
+        ["P60615\tAlpha-bungarotoxin\tBungarus multicinctus\t"
+         "data/fixtures/fasta/P60615.fasta\t"
+         "data/fixtures/structures/1YI7.pdb"],
+    )
+
+    result = validate_panel(panel, REPO_ROOT)
+
+    assert len(result.errors) == 2
+    assert re.search(r"P60615: disulfides: no DBREF record", result.errors[0])
+    assert re.search(r"P60615: pdb-chains: ", result.errors[1])
+    assert "MSE" in result.errors[1] or "no chain" in result.errors[1]
+    assert result.checked == 3
+
+
+# ---- NOTE channel: unresolved positions are notes, never errors (FR-8/DEC-i) --
+
+# Test-local inverse of the canonical table (findings §2.16 idiom — the
+# expected side stays independent of the module under test).
+_ONE_TO_THREE = {
+    "A": "ALA", "R": "ARG", "N": "ASN", "D": "ASP", "C": "CYS",
+    "Q": "GLN", "E": "GLU", "G": "GLY", "H": "HIS", "I": "ILE",
+    "L": "LEU", "K": "LYS", "M": "MET", "F": "PHE", "P": "PRO",
+    "S": "SER", "T": "THR", "W": "TRP", "Y": "TYR", "V": "VAL",
+}
+
+
+def _mini_pdb(path, sequence, accession):
+    """Minimal SEQRES+DBREF PDB: the chain *is* `sequence` but carries no
+    ATOM records — DEC-i's documented all-unresolved case (a chain with
+    SEQRES but no ATOM yields an empty numbering, every position
+    unresolved, reported not raised)."""
+    names = [_ONE_TO_THREE[r] for r in sequence]
+    lines = [f"DBREF  TST A 1 {len(sequence)} UNP {accession} 1 "
+             f"{len(sequence)}"]
+    for ser, start in enumerate(range(0, len(names), 13), start=1):
+        block = "".join(f"{n:<4}" for n in names[start:start + 13])
+        # Columns: serNum 8-10 (line[7:10]), chainID 12 (line[11]),
+        # count 14-17 (line[13:17]), names from col 20 (line[19]).
+        lines.append(
+            f"SEQRES {ser:>3} A {len(names):>4}  {block}".rstrip()
+        )
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def test_unresolved_positions_land_in_notes_not_errors(tmp_path):
+    mature = _mature_of("P45639")  # 36 residues, committed FASTA (offset 0)
+    pdb = _mini_pdb(tmp_path / "gap.pdb", mature, "P45639")
+    panel = _write_panel(
+        tmp_path,
+        [f"P45639\tChlorotoxin\tLeiurus quinquestriatus\t"
+         f"data/fixtures/fasta/P45639.fasta\t{pdb}"],
+    )
+
+    result = validate_panel(panel, REPO_ROOT)
+
+    assert result.errors == []  # gaps never affect the exit-code channel
+    assert len(result.notes) == 1
+    assert re.search(
+        r"P45639: pdb-chains: 36 unresolved mature positions", result.notes[0]
+    )
+    assert result.checked == 3
+
+
+# ---- edge: row count is data, never a constant (no hardcoded 4) ---------------
+
+def test_two_row_panel_checks_rows_times_three(tmp_path):
+    panel = _write_panel(
+        tmp_path,
+        ["P01391\tAlpha-cobratoxin\tNaja kaouthia\t"
+         "data/fixtures/fasta/P01391.fasta\tdata/fixtures/pdb/P01391.pdb",
+         "P45639\tChlorotoxin\tLeiurus quinquestriatus\t"
+         "data/fixtures/fasta/P45639.fasta\tdata/fixtures/pdb/P45639.pdb"],
+    )
+    result = validate_panel(panel, REPO_ROOT)
+    assert result.checked == 6  # rows × 3 families — not 12
+    assert result.errors == []
+
+
+# ---- edge: missing fixture file names the path; other rows still run ---------
+
+def test_missing_fixture_names_path_and_other_rows_continue(tmp_path):
+    gone = tmp_path / "absent.fasta"
+    panel = _write_panel(
+        tmp_path,
+        [f"P60615\tAlpha-bungarotoxin\tBungarus multicinctus\t{gone}\t"
+         "data/fixtures/pdb/P60615.pdb",
+         "P01391\tAlpha-cobratoxin\tNaja kaouthia\t"
+         "data/fixtures/fasta/P01391.fasta\tdata/fixtures/pdb/P01391.pdb"],
+    )
+
+    result = validate_panel(panel, REPO_ROOT)
+
+    assert len(result.errors) == 1  # row 2 fully passed (collect-all, D-1)
+    assert "P60615: composition:" in result.errors[0]
+    assert str(gone) in result.errors[0]  # error names the offending path
+    assert result.checked == 4  # 1 (row 1 short-circuted) + 3 (row 2)
