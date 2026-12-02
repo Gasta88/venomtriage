@@ -108,6 +108,13 @@ def _coerce_bond(bond):
                 f"malformed disulfide annotation {bond!r}: expected a "
                 f"2-item bond (Disulfide, (i, j), or ((chain, i), (chain, j)))"
             )
+        if not isinstance(site[0], str) or not (
+            isinstance(site[1], int) and not isinstance(site[1], bool)
+        ):
+            raise InvariantError(
+                f"malformed disulfide annotation {bond!r}: expected each "
+                f"site to be a (chain: str, position: int) pair"
+            )
     return Disulfide(CysSite(*left), CysSite(*right))
 
 

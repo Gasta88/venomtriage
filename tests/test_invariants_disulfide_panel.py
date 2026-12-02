@@ -159,8 +159,8 @@ def test_full_disulfide_pipeline():
 
 def test_make_ci_green():
     # Makefile `lint` = python -m compileall -q src tests (DEC-b): prove the
-    # two new src modules and three new test files byte-compile; then prove
-    # the whole suite collects offline (Makefile `test` = pytest tests/ -v).
+    # two new src modules and three new test files byte-compile; then actually
+    # run the other new suites (this suite excluded to avoid recursion).
     lint = subprocess.run(
         [
             sys.executable, "-m", "compileall", "-q",
@@ -173,17 +173,16 @@ def test_make_ci_green():
         cwd=REPO_ROOT, capture_output=True, text=True,
     )
     assert lint.returncode == 0, lint.stderr
-    collect = subprocess.run(
-        [sys.executable, "-m", "pytest", "tests/", "--collect-only", "-q"],
+    run = subprocess.run(
+        [
+            sys.executable, "-m", "pytest",
+            "tests/test_invariants_disulfides.py",
+            "tests/test_invariants_pdb_records.py",
+            "-q",
+        ],
         cwd=REPO_ROOT, capture_output=True, text=True,
     )
-    assert collect.returncode == 0, collect.stdout[-800:]
-    for suite in (
-        "test_invariants_disulfides.py",
-        "test_invariants_pdb_records.py",
-        "test_invariants_disulfide_panel.py",
-    ):
-        assert suite in collect.stdout
+    assert run.returncode == 0, run.stdout[-800:]
 
 
 # ---- AC-6 resolved via DEC-g option (a) ----------------------------------------
