@@ -27,6 +27,11 @@ src/venomtriage/
     parsers.py            # parse_fasta, parse_uniprot_tsv
     composition.py        # resolve_mature, composition, check_composition,
                           # COMPOSITION_SCHEMA, validate_composition_table
+    disulfides.py         # AnnotationConfidence, CysSite/Disulfide,
+                          # cysteine_framework, validate_disulfides,
+                          # DISULFIDE_SCHEMA, validate_disulfide_table
+    pdb_records.py        # pdb_chain_for_accession, parse_pdb_ssbonds
+                          # (SSBOND/DBREF connectivity records only)
   adapters/
     sasa.py               # compute_sasa  -> raises ModuleNotFoundError (install hint)
     mhci.py               # predict_mhci  -> raises ModuleNotFoundError (install hint)
@@ -34,6 +39,7 @@ data/fixtures/
   panel.tsv               # analysis panel: one row per accession
   fasta/{ACC}.fasta       # canonical UniProt FASTA (ACC = UniProt accession)
   pdb/{ACC}.pdb           # RCSB legacy PDB, chosen via UniProt PDB cross-ref
+  disulfides.tsv          # UniProt FT DISULFID annotation (issue-3 AC-6 source)
   manifest.json           # provenance for every fixture file
 tests/
   test_smoke.py           # seams A/B: CLI process + import API
@@ -42,6 +48,9 @@ tests/
   test_invariants_parsers.py     # seams A/B: FASTA + TSV parsing
   test_invariants_composition.py # seams C/D/E: mature split, composition, schema
   test_invariants_panel.py       # seam F: panel-wide pipeline
+  test_invariants_disulfides.py  # seams H/I/L: bond model, engine, table schema
+  test_invariants_pdb_records.py # seam J: SSBOND/DBREF extraction
+  test_invariants_disulfide_panel.py # seams K/M: panel invariants + AC-6 + gate
 ```
 
 ## Panel (`data/fixtures/panel.tsv`)
@@ -147,6 +156,98 @@ deliberately **not** a `ValueError`/`AssertionError`) so downstream stages can
 distinguish invariant breaches from ordinary errors. Messages name the
 breached rule, e.g. `composition sum 73 != mature length 74` or
 `unknown residue 'X' at index 12`.
+
+### Disulfide & cysteine framework (issue-3)
+
+Validates annotated disulfides against the mature cysteine framework before
+any structure analysis runs. Stdlib-only, offline, deterministic.
+
+```python
+from venomtriage.invariants import (
+    AnnotationConfidence, CysSite, Disulfide,
+    cysteine_framework, intrachain, interchain, validate_disulfides,
+    DISULFIDE_SCHEMA, validate_disulfide_table,
+    pdb_chain_for_accession, parse_pdb_ssbonds,
+)
+from venomtriage.invariants.disulfides import MATURE_CHAIN
+
+# `MATURE_CHAIN` is the "" sentinel chain id meaning "the mature chain
+# under validation"; CysSite(chain, position) is 1-based within its chain.
+# Accepted annotation shapes (normalized internally): Disulfide, (i, j)
+# int pair, ((chain, i), (chain, j)).
+report = validate_disulfides(mature, [intrachain(3, 20), interchain(14, "B", 7)])
+report.confidence        # AnnotationConfidence: annotated | partial | absent
+report.cys_positions     # 1-based, ascending  (= cysteine_framework(mature))
+report.intrachain_bonds  # both endpoints in the mature chain
+report.interchain_bonds  # AC-3 flags — never an error
+report.unpaired_cys      # AC-4 flags — never repaired
+report.other_chain_bonds # bonds wholly outside the mature chain (excluded)
+```
+
+`AnnotationConfidence` is a `StrEnum` with exactly the three light-spec
+literals — members compare equal to their values
+(`AnnotationConfidence.PARTIAL == "partial"`):
+
+| value | assigned when |
+|-------|---------------|
+| `annotated` | every mature Cys is paired by exactly one intrachain bond |
+| `partial` | an interchain bond is present and/or a mature Cys is unpaired (only with `allow_partial=True`) |
+| `absent` | the annotation contains **no** bond covering the mature chain — a data-completeness flag, never an error |
+
+`validate_disulfides(mature, annotated_disulfides, *, allow_partial=False) ->
+DisulfideReport` — normative raise-vs-flag decision table (DEC-f: strict
+Cys/2 by default, partial is an explicit opt-in, interchain is always a flag):
+
+| condition | result |
+|-----------|--------|
+| mature-chain endpoint is not `C` | **raise** `InvariantError` |
+| mature-chain endpoint ≤ 0 or > `len(mature)` | **raise** `InvariantError` |
+| a mature Cys appears in two bonds | **raise** `InvariantError` (not a matching) |
+| self-bond (`i == j`) | **raise** `InvariantError` |
+| `2·intrachain + interchain_mature_endpoints > cys_count` (over-count) | **raise** `InvariantError`, even with `allow_partial=True` |
+| no bond covers the chain (empty annotation) | flag: `confidence = absent`, `unpaired_cys = all Cys`, no raise |
+| interchain bond present | flag: recorded in `interchain_bonds`, forces `confidence = partial` |
+| under-count, `allow_partial=False` | **raise** `InvariantError` |
+| under-count, `allow_partial=True` | flag: `unpaired_cys` enumerated, `confidence = partial` — never auto-paired, dropped or renumbered |
+| every Cys paired by exactly one intrachain bond | flag: `confidence = annotated` |
+
+`cysteine_framework(mature) -> tuple[int, ...]` returns the 1-based positions
+of every `C` — the framework every rule is measured against. The mature chain
+comes from `resolve_mature(parse_fasta(acc), manifest.pdb_to_unp_offset)`
+(DEC-e — consumed, not re-derived).
+
+Annotation extraction from the committed PDB fixtures reads **connectivity
+records only — no `ATOM`/`HETATM` coordinates, distances, occupancies,
+geometry or model iteration are ever parsed** (PDB *structure* validation is
+out of scope; it happens downstream, after these invariants pass):
+
+| function | signature | behavior |
+|----------|-----------|----------|
+| `pdb_chain_for_accession` | `(path, accession) -> str` | Chain of the **first** `DBREF` naming the accession under UniProt's `UNP` database (DEC-d first-listed rule — 1KBA's two rows resolve to `A`; 1ABT chain `B` is the different accession P02710 and is never selected for P60615). Raises `InvariantError` when no `DBREF` names it. |
+| `parse_pdb_ssbonds` | `(path, chain=None) -> list[Disulfide]` | `SSBOND` records via whitespace-split; fields 2/5 must be `CYS` (else `InvariantError` — format breach). With `chain`: every bond with ≥ 1 endpoint in that chain, its selected-chain endpoint mapped to `MATURE_CHAIN` (PDB numbering == mature 1-based numbering — asserted at seam K), partners keeping their PDB letter so cross-chain bonds classify **interchain** downstream. Without `chain`: raw labels (inspection mode). Duplicates dropped, first occurrence preserved. |
+
+Disulfide table schema (the rows describing annotated bonds):
+
+```python
+DISULFIDE_SCHEMA = {
+    "columns": ["accession", "chain", "start", "end", "kind"],
+    "types":   {"accession": str, "chain": str, "start": int, "end": int, "kind": str},
+    "ranges":  {"accession": None, "chain": None,          # None = no declared bound
+                "start": (1, None), "end": (1, None),       # 1-based positions
+                "kind": frozenset({"intrachain", "interchain"})},
+}
+```
+
+`validate_disulfide_table(rows, schema=DISULFIDE_SCHEMA) -> None` raises
+`InvariantError` on a missing column, a wrong type, or an out-of-range value
+— the same three-way check as `validate_composition_table`.
+
+The AC-6 authoritative annotation source is the committed UniProt
+`FT DISULFID` fixture `data/fixtures/disulfides.tsv` (SHA256-pinned in
+`manifest.json`, DEC-a): α-cobratoxin (P01391) annotates Cys3 ↔ Cys20
+**interchain** in the homodimer (PDB 4AEA, marked "partial"), so it passes
+with `confidence == "partial"`; the committed `SSBOND` records are the
+offline equivalence gate (DEC-g).
 
 ## Adapters
 
