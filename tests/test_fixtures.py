@@ -164,6 +164,24 @@ def test_manifest_fields_wellformed():
             assert rec["pdb_id"] in rec["source_url"]
 
 
+def test_manifest_annotations_fields_wellformed():
+    # DEC-a provenance applies to annotation fixtures too: every annotation
+    # record carries the per-file {path, source_url, retrieved, sha256} keys
+    # with the same types as the fasta/pdb records.
+    annotations = _manifest()["annotations"]
+    assert annotations, "no annotation records in manifest"
+    for rec in annotations:
+        for key in ("path", "source_url", "retrieved", "sha256"):
+            assert key in rec, (key, rec)
+        assert isinstance(rec["path"], str) and rec["path"], rec
+        assert isinstance(rec["source_url"], str), rec
+        assert rec["source_url"].startswith("https://"), rec
+        assert isinstance(rec["retrieved"], str), rec
+        assert _is_iso_date(rec["retrieved"]), rec
+        assert isinstance(rec["sha256"], str), rec
+        assert SHA256_RE.match(rec["sha256"]), rec
+
+
 # ---- fixture file sanity (AC-5, format conventions) --------------------------
 
 @pytest.mark.parametrize("acc", sorted(EXPECTED_ACCESSIONS))
