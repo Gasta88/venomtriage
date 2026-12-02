@@ -117,7 +117,7 @@ from venomtriage.invariants import (
 
 precursor = parse_fasta("data/fixtures/fasta/P60615.fasta")   # -> str (95 aa)
 mature = resolve_mature(precursor, signal_start=21)           # -> precursor[21:] (74 aa)
-counts = composition(mature)                                  # -> {"I": 7, "V": 12, ...}
+counts = composition(mature)                                  # -> {"I": 2, "V": 5, ...}
 check_composition(counts, len(mature))                        # None, or raises
 rows = [{"residue": r, "count": c} for r, c in sorted(counts.items())]
 validate_composition_table(rows)                              # None, or raises
