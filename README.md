@@ -22,6 +22,11 @@ Tests import the package without installing it via pytest's
 ```
 src/venomtriage/
   cli.py                  # console entry point (venomtriage = venomtriage.cli:main)
+  errors.py               # VenomtriageError / InvariantError
+  invariants/
+    parsers.py            # parse_fasta, parse_uniprot_tsv
+    composition.py        # resolve_mature, composition, check_composition,
+                          # COMPOSITION_SCHEMA, validate_composition_table
   adapters/
     sasa.py               # compute_sasa  -> raises ModuleNotFoundError (install hint)
     mhci.py               # predict_mhci  -> raises ModuleNotFoundError (install hint)
@@ -34,6 +39,9 @@ tests/
   test_smoke.py           # seams A/B: CLI process + import API
   test_fixtures.py        # seam D: committed data contract
   test_adapters.py        # seam C: adapter stub contract
+  test_invariants_parsers.py     # seams A/B: FASTA + TSV parsing
+  test_invariants_composition.py # seams C/D/E: mature split, composition, schema
+  test_invariants_panel.py       # seam F: panel-wide pipeline
 ```
 
 ## Panel (`data/fixtures/panel.tsv`)
@@ -95,6 +103,50 @@ to a hashed input.
 - Never commit academic-tool outputs — only fixtures + manifest.
 - `.gitattributes` pins `eol=lf` for `.fasta/.pdb/.tsv/.json` so checkout
   cannot change hashed bytes.
+
+## Invariant layer (`venomtriage.invariants`)
+
+Sequence-level data invariants, validated before any downstream stage runs.
+Stdlib-only, offline, deterministic — every number traces to a hashed input.
+
+```python
+from venomtriage.invariants import (
+    parse_fasta, parse_uniprot_tsv, resolve_mature,
+    composition, check_composition, validate_composition_table,
+)
+
+precursor = parse_fasta("data/fixtures/fasta/P60615.fasta")   # -> str (95 aa)
+mature = resolve_mature(precursor, signal_start=21)           # -> precursor[21:] (74 aa)
+counts = composition(mature)                                  # -> {"I": 7, "V": 12, ...}
+check_composition(counts, len(mature))                        # None, or raises
+rows = [{"residue": r, "count": c} for r, c in sorted(counts.items())]
+validate_composition_table(rows)                              # None, or raises
+```
+
+| function | signature | behavior |
+|----------|-----------|----------|
+| `parse_fasta` | `(path) -> str` | Drops the `>` header, strips whitespace, joins sequence lines. Raises `InvariantError` on missing header or empty sequence. |
+| `parse_uniprot_tsv` | `(path) -> list[dict[str, str]]` | UniProt-style TSV; header row supplies dict keys (`accession`, `protein_name`, `organism`, `fasta_path`, `pdb_path`). Raises `InvariantError` on per-row field-count mismatch. |
+| `resolve_mature` | `(precursor: str, signal_start: int) -> str` | Mature chain `precursor[signal_start:]`. `signal_start` is a 0-indexed split from a committed UniProt annotation — `manifest.json` `pdb_to_unp_offset` (DEC-e), never pipeline output. Raises `InvariantError` if `signal_start < 0` or `>= len(precursor)`. |
+| `composition` | `(sequence: str) -> dict[str, int]` | Residue → count over the 20 standard one-letter codes; `sum(values()) == len(sequence)` by construction. Raises `InvariantError` on any non-standard residue (`X`, `U`, `B`, `Z`, `J`, lowercase, digits, whitespace). |
+| `check_composition` | `(counts: dict[str, int], mature_length: int) -> None` | Sum-to-length guard: raises `InvariantError` if `sum(counts.values()) != mature_length`. |
+| `validate_composition_table` | `(rows: list[dict], schema=COMPOSITION_SCHEMA) -> None` | Schema guard: raises `InvariantError` on missing required column, wrong type, or out-of-range value. |
+
+Composition table schema:
+
+```python
+COMPOSITION_SCHEMA = {
+    "columns": ["residue", "count"],
+    "types":   {"residue": str, "count": int},
+    "ranges":  {"residue": STANDARD_20, "count": (0, None)},  # residue ∈ 20 codes; count ≥ 0
+}
+```
+
+All violations raise `venomtriage.errors.InvariantError` (a `VenomtriageError`,
+deliberately **not** a `ValueError`/`AssertionError`) so downstream stages can
+distinguish invariant breaches from ordinary errors. Messages name the
+breached rule, e.g. `composition sum 73 != mature length 74` or
+`unknown residue 'X' at index 12`.
 
 ## Adapters
 
