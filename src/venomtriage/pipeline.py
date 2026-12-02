@@ -41,6 +41,12 @@ from venomtriage.invariants import (
     validate_composition_table,
     validate_disulfides,
 )
+from venomtriage.invariants.pdb_chains import (
+    map_residues,
+    parse_pdb,
+    select_toxin_chain,
+    verify_chain_identity,
+)
 
 # DEC-a: the manifest is part of the committed fixture layout; its
 # per-accession ``pdb_to_unp_offset`` is the mature-boundary annotation
@@ -104,6 +110,23 @@ def _validate_disulfides(acc, row, repo_root, mature):
     validate_disulfides(mature, bonds)
 
 
+def _validate_pdb_chains(acc, row, repo_root, mature, notes):
+    """Issue-4 pipeline (FR-2c, DEC-h/DEC-i): select the toxin chain by
+    strict SEQRES == mature scan, re-verify identity, bridge ATOM residues
+    to mature positions. ``map_residues`` gaps become NOTE entries —
+    reported, never errors (FR-8; DEC-i)."""
+    pdb_path = repo_root / row["pdb_path"]
+    chain = select_toxin_chain(pdb_path, mature)
+    verify_chain_identity(parse_pdb(pdb_path)[chain], mature)
+    residue_map = map_residues(pdb_path, mature)
+    if residue_map.unresolved:
+        positions = ", ".join(str(pos) for pos in residue_map.unresolved)
+        notes.append(
+            f"{acc}: pdb-chains: {len(residue_map.unresolved)} unresolved "
+            f"mature positions: {positions}"
+        )
+
+
 def validate_panel(panel_path, repo_root):
     """Run the invariant families over every panel row; collect findings.
 
@@ -141,5 +164,10 @@ def validate_panel(panel_path, repo_root):
             _validate_disulfides(acc, row, repo_root, mature)
         except (InvariantError, FileNotFoundError) as exc:
             errors.append(f"{acc}: disulfides: {exc}")
+        checked += 1
+        try:
+            _validate_pdb_chains(acc, row, repo_root, mature, notes)
+        except (InvariantError, FileNotFoundError) as exc:
+            errors.append(f"{acc}: pdb-chains: {exc}")
         checked += 1
     return ValidationResult(checked, errors, notes)
