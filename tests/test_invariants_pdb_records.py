@@ -120,6 +120,28 @@ def test_parse_ssbonds_non_cys_record_raises(tmp_path):
         parse_pdb_ssbonds(pdb, "A")
 
 
+def test_parse_ssbonds_truncated_record_raises(tmp_path):
+    # Format-breach contract: fewer than 8 fields must raise InvariantError,
+    # not a bare IndexError from indexing.
+    pdb = tmp_path / "truncated.pdb"
+    pdb.write_text("SSBOND   1 CYS A    3    CYS A\n", encoding="utf-8")
+    with pytest.raises(InvariantError):
+        parse_pdb_ssbonds(pdb, "A")
+
+
+def test_parse_ssbonds_non_numeric_position_raises(tmp_path):
+    # Format-breach contract: residue numbers must be ints; a bad field must
+    # raise InvariantError naming the line, not a bare ValueError.
+    pdb = tmp_path / "nonnumeric.pdb"
+    pdb.write_text(
+        "SSBOND   1 CYS A    X    CYS A   20"
+        "                          1555   1555  2.03\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(InvariantError):
+        parse_pdb_ssbonds(pdb, "A")
+
+
 def test_parse_ssbonds_cross_chain_record_returned_labelled(tmp_path):
     # API-contract filter rule: every bond with at least one endpoint in
     # `chain` is returned — the selected-chain endpoint maps to

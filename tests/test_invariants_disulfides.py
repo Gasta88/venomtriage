@@ -190,6 +190,17 @@ def test_int_pair_shorthand_accepted():
     assert validate_disulfides("CC", [(1, 2)]).confidence == "annotated"
 
 
+def test_malformed_bond_shape_raises_invariant_error():
+    # Bond-shape contract: a malformed annotated_disulfides element must
+    # raise InvariantError naming the bad value, not a bare ValueError/TypeError.
+    with pytest.raises(InvariantError):
+        validate_disulfides("CC", [(1, 2, 3)])
+    with pytest.raises(InvariantError):
+        validate_disulfides("CC", [((1,), (2,))])
+    with pytest.raises(InvariantError):
+        validate_disulfides("CC", [42])
+
+
 def test_site_tuple_shape_accepted():
     # Bond-shape contract: ((chain, i), (chain, j)) is accepted verbatim.
     # FR-7: an other-chain-only bond is excluded from the arithmetic and
