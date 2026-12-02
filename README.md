@@ -249,6 +249,78 @@ The AC-6 authoritative annotation source is the committed UniProt
 with `confidence == "partial"`; the committed `SSBOND` records are the
 offline equivalence gate (DEC-g).
 
+### PDB chain identity & residue mapping (issue-4)
+
+Establishes that a PDB chain **is** the mature chain by sequence match — never
+assumed from a chain letter, a PDB ID, or a `DBREF` annotation — and bridges
+resolved `ATOM` residues to 1-based mature positions, reporting the gaps.
+Stdlib-only fixed-column parsing of `SEQRES`/`ATOM`/`DBREF`; no network, no
+Biopython, no coordinate/geometry interpretation (SASA and structure metrics
+are out of scope).
+
+```python
+from venomtriage.invariants.parsers import parse_fasta
+from venomtriage.invariants.composition import resolve_mature
+from venomtriage.invariants.pdb_chains import (
+    THREE_TO_ONE, ResidueMap,
+    parse_pdb, verify_chain_identity, select_toxin_chain, map_residues,
+)
+
+mature = resolve_mature(parse_fasta("data/fixtures/fasta/P60615.fasta"), 21)
+
+chains = parse_pdb("data/fixtures/pdb/P60615.pdb")   # -> {"A": "...74aa", "B": "..."}
+verify_chain_identity(chains["A"], mature)           # None, or raises InvariantError
+chain = select_toxin_chain("data/fixtures/pdb/P60615.pdb", mature)   # -> "A"
+rmap = map_residues("data/fixtures/pdb/P60615.pdb", mature)          # -> ResidueMap
+rmap.chain       # the chain letter established by sequence match
+rmap.numbering   # {pdb_resSeq: mature_pos} 1-based -> 1-based, ordered by resSeq
+rmap.unresolved  # mature positions with no resolved residue, ascending (reported, not repaired)
+```
+
+| function | signature | behavior |
+|----------|-----------|----------|
+| `parse_pdb` | `(path) -> dict[str, str]` | Fixed-column `SEQRES` read → `{chainID: sequence}` for every chain with ≥ 1 `SEQRES` line, in file order; uppercase one-letter codes concatenated across that chain's lines. A file with no `SEQRES` yields `{}` (mechanical parse — identity enforcement lives in the two functions below). Raises `InvariantError` on a non-numeric serNum/count, a count that disagrees with the names present, an unknown residue name, or non-monotonic serNum within one chain. |
+| `verify_chain_identity` | `(pdb_chain_seq, mature_seq) -> None` | **DEC-h strict equality**: returns `None` iff the two strings are byte-identical (no normalization, no containment, no similarity threshold). A mismatch raises `InvariantError` naming both lengths and the first divergence index; an empty PDB chain or an empty mature chain each raise. |
+| `select_toxin_chain` | `(path, mature_seq) -> str` | Scans every parsed chain for the one equal to `mature_seq` (`verify_chain_identity` reused, so one rule governs). Exactly one match → its chainID; zero → `InvariantError` ("no chain … identity not established"); two+ → `InvariantError` ("ambiguous"), except DEC-d's first-listed rule when one accession's `DBREF` names **all** colliding chains (a symmetric multimer, e.g. 1KBA A/B for P01398 — a finding, never a silent pick). Chain letters/PDB IDs/`DBREF` are never identity inputs. |
+| `map_residues` | `(path, mature_seq) -> ResidueMap` | Identity first (`select_toxin_chain`), then the **DEC-i** bridge `mature_pos = resSeq − seqres_first + 1` (`seqres_first` = the matched chain's first `SEQRES` serNum, read from the file — convention-agnostic). Every mapped residue is verified against the mature chain, so a wrong shift contradicts residue identities and raises rather than passing silently. Raises `InvariantError` on an out-of-range position, an identity contradiction (AC-6), a non-`(' ', 'A')` altLoc is skipped, a non-blank insertion code, a cross-model resName conflict, or an unknown residue name. Identical multi-model repeats dedupe (FR-10); `HETATM`/coordinates are never parsed. A chain with `SEQRES` but no `ATOM` yields `numbering == {}` and **every position unresolved — reported, not raised** (DEC-f flags-never-repair). |
+
+`ResidueMap` is a `NamedTuple` with fields `chain: str`, `numbering: dict`,
+`unresolved: tuple`. `THREE_TO_ONE` is the 20-entry canonical three-letter →
+one-letter table (same as `tests/test_fixtures.py`); anything else (`MSE`,
+`UNK`, …) is unknown and breaches the invariant.
+
+Fixed-column field map (1-based PDB columns, wwPDB File Format v3.3, verified
+against the committed fixture bytes):
+
+| Record | Field | Columns | Slice (0-based) |
+|--------|-------|---------|-----------------|
+| `SEQRES` | serNum | 8–10 | `line[7:10]` |
+| `SEQRES` | chainID | 12 | `line[11]` |
+| `SEQRES` | numberOfResidues | 14–17 | `line[13:17]` |
+| `SEQRES` | residue names | 20–78 | `line[19:78]`, thirteen 3-char names 4 apart |
+| `ATOM` | altLoc | 17 | `line[16]` |
+| `ATOM` | resName | 18–20 | `line[17:20]` |
+| `ATOM` | chainID | 22 | `line[21]` |
+| `ATOM` | resSeq | 23–26 | `line[22:26]` |
+| `ATOM` | iCode | 27 | `line[26]` |
+| `DBREF` | chainID | 13 | `line[12]` |
+| `DBREF` | database | 27–32 | `line[26:32]` |
+| `DBREF` | dbAccession | 34–41 | `line[33:41]` |
+
+Two rulings shape the semantics (root `decisions.md`): **DEC-h** — chain
+identity is strict `SEQRES == mature` equality established by scan, never by
+letter/ID; **DEC-i** — the numbering bridge is `SEQRES`-anchored and confirmed
+per residue, never assumed from `DBREF`/`pdb_to_unp_offset` arithmetic.
+
+Permanent regression fixtures live outside the panel glob at
+`data/fixtures/structures/` (DEC-j) and are recorded in the manifest
+`structures` array: **1YI7** (*Clostridium acetobutylicum* β-D-xylosidase,
+UniProt Q97DM1, carries `MSE`) is the wrong-PDB negative that must never pass
+for the α-bungarotoxin mature chain (AC-3); **2QC1** is the AChR complex whose
+toxin chain `A` is in fact the **P60616** isoform (single `A31V` vs P60615), so
+selection resolves to `A` against `P60616.fasta` and the P60615 pairing raises
+— proving identity is never assumed from an entry title (DEC-k, AC-4).
+
 ## Adapters
 
 `compute_sasa()` and `predict_mhci()` are stubs that raise
