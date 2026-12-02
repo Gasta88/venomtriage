@@ -71,6 +71,35 @@
       }
     }
   ],
+  "structures": [
+    {
+      "path": "data/fixtures/structures/2QC1.pdb",
+      "kind": "pdb",
+      "pdb_id": "2QC1",
+      "source_url": "https://files.rcsb.org/download/2QC1.pdb",
+      "retrieved": "2026-12-02",
+      "sha256": "667ef5a7446dbaa9705c41d4993293ea37b55411f3e3e2629239f47241d99d20",
+      "purpose": "issue-4 AC-4 complex: alpha-bungarotoxin bound to the mouse AChR alpha-subunit. Toxin chain A is UniProt P60616 (isoform V31, single A31V vs P60615) and chain B is P04756 — used both to prove selection lands on the toxin chain and, against the P60615 panel mature chain, as a permanent strict-identity rejection (DEC-k)."
+    },
+    {
+      "path": "data/fixtures/structures/1YI7.pdb",
+      "kind": "pdb",
+      "pdb_id": "1YI7",
+      "source_url": "https://files.rcsb.org/download/1YI7.pdb",
+      "retrieved": "2026-12-02",
+      "sha256": "836ce5d11d15c3a885963f816ea5f065332573263babc1c6fd46480c0d6fa464",
+      "purpose": "issue-4 AC-3 permanent wrong-PDB negative: Clostridium acetobutylicum beta-D-xylosidase (UniProt Q97DM1) with MSE residues, not alpha-bungarotoxin — the F5 audit error class this issue exists to catch."
+    },
+    {
+      "path": "data/fixtures/structures/P60616.fasta",
+      "kind": "fasta",
+      "accession": "P60616",
+      "source_url": "https://rest.uniprot.org/uniprotkb/P60616.fasta",
+      "retrieved": "2026-12-02",
+      "sha256": "c98e5959286f93d2c300e06e8554eb4d185edc81bdfd875375cf0f9b8fff45fd",
+      "purpose": "issue-4 DEC-k: mature-chain input for 2QC1 toxin-chain selection. Alpha-bungarotoxin isoform V31; UniProt FT SIGNAL 1..21 / CHAIN 22..95, i.e. 0-indexed pdb_to_unp_offset 21 as for P60615 (DEC-e convention)."
+    }
+  ],
   "annotations": [
     {
       "path": "data/fixtures/disulfides.tsv",
