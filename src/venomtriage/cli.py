@@ -1,7 +1,7 @@
 """CLI entry point (issue-5 FR-1/FR-3).
 
-argparse surface: root parser with `--version` plus the `validate`
-subcommand (S5 adds `run`, S6 adds `fetch`). `main(argv=None) -> int`
+argparse surface: root parser with `--version` plus the `validate` /
+`run` / `fetch` subcommands. `main(argv=None) -> int`
 returns exit codes — the setuptools console-script wrapper and the
 `python -m` guard apply `sys.exit`, matching the pinned smoke contracts
 (findings.md §2.9 / C-5):
@@ -50,6 +50,12 @@ def _build_parser():
     # FR-6: `run` performs no network I/O by construction — the flag is
     # accepted and documented, not a switch that could turn I/O on.
     run.add_argument("--offline", action="store_true")
+
+    fetch = subparsers.add_parser(
+        "fetch",
+        help="stub: real fetch deferred to Phase 2+",
+    )
+    fetch.add_argument("--panel", required=True)
     return parser
 
 
@@ -92,6 +98,15 @@ def _cmd_run(panel, out):
     return 0
 
 
+def _cmd_fetch(panel):
+    """Print-only stub (FR-7/AC-3): no network, and the panel bytes are
+    deliberately never read — the real-fetch slice owns all panel/cache
+    semantics (decisions.md 2026-12-02, rule (5))."""
+    print(f"fetch: stub — no network performed (real fetch deferred to "
+          f"Phase 2+) — panel: {panel}")
+    return 0
+
+
 def main(argv=None):
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -103,6 +118,8 @@ def main(argv=None):
         return _cmd_validate(args.panel)
     if args.command == "run":
         return _cmd_run(args.panel, args.out)
+    if args.command == "fetch":
+        return _cmd_fetch(args.panel)
     # Unreachable while every subcommand is dispatched above.
     raise AssertionError(f"unhandled subcommand: {args.command!r}")
 
