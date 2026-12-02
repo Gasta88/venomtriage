@@ -42,6 +42,14 @@ def test_parse_fasta_missing_header_raises(tmp_path):
         parse_fasta(bad)
 
 
+def test_parse_fasta_multi_record_raises(tmp_path):
+    # Multi-record FASTA must be rejected, not silently concatenated.
+    multi = tmp_path / "multi.fasta"
+    multi.write_text(">sp|FIRST|one\nACDEFG\n>sp|SECOND|two\nHIJKLM\n", encoding="utf-8")
+    with pytest.raises(InvariantError, match="multiple records"):
+        parse_fasta(multi)
+
+
 # DEC-a panel.tsv header (findings.md §2.5) — column order is contractual.
 PANEL_COLUMNS = ["accession", "protein_name", "organism", "fasta_path", "pdb_path"]
 # AC-4 accession literals (findings.md §2.5).

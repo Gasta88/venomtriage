@@ -22,6 +22,8 @@ def parse_fasta(path):
     lines = [ln for ln in text.splitlines() if ln.strip()]
     if not lines or not lines[0].startswith(">"):
         raise InvariantError(f"FASTA file lacks a '>' header line: {path}")
+    if sum(ln.startswith(">") for ln in lines) != 1:
+        raise InvariantError(f"FASTA file has multiple records: {path}")
     sequence = "".join(ln.strip() for ln in lines[1:] if not ln.startswith(">"))
     if not sequence:
         raise InvariantError(f"FASTA file has no sequence after the header: {path}")
