@@ -56,3 +56,56 @@ def check_composition(counts, mature_length):
         raise InvariantError(
             f"composition sum {total} != mature length {mature_length}"
         )
+
+
+# Data contract (issue-2 spec, AC-6): the composition table's required
+# columns, per-column types, and declared value ranges. `residue` ranges
+# over the STANDARD_20 whitelist; `count` is a (min, max) interval with
+# None meaning unbounded on that side.
+COMPOSITION_SCHEMA = {
+    "columns": ["residue", "count"],
+    "types": {"residue": str, "count": int},
+    "ranges": {"residue": STANDARD_20, "count": (0, None)},
+}
+
+
+def validate_composition_table(rows, schema=COMPOSITION_SCHEMA):
+    """Validate composition rows against ``schema``.
+
+    Raises ``InvariantError`` when a required column is missing, a value
+    has the wrong type, or a value falls outside its declared range
+    (Constraint: "required columns, types, declared value ranges").
+    """
+    for index, row in enumerate(rows):
+        for column in schema["columns"]:
+            if column not in row:
+                raise InvariantError(
+                    f"composition table row {index} missing required "
+                    f"column {column!r}"
+                )
+        for column, expected_type in schema["types"].items():
+            value = row[column]
+            if not isinstance(value, expected_type):
+                raise InvariantError(
+                    f"composition table row {index} column {column!r} has "
+                    f"wrong type {type(value).__name__}, expected "
+                    f"{expected_type.__name__}"
+                )
+        for column, allowed in schema["ranges"].items():
+            value = row[column]
+            if isinstance(allowed, frozenset):
+                if value not in allowed:
+                    raise InvariantError(
+                        f"composition table row {index} column {column!r} "
+                        f"value {value!r} outside declared range (20 "
+                        f"standard residues)"
+                    )
+            else:
+                low, high = allowed
+                if (low is not None and value < low) or (
+                    high is not None and value > high
+                ):
+                    raise InvariantError(
+                        f"composition table row {index} column {column!r} "
+                        f"value {value!r} outside range {allowed}"
+                    )
