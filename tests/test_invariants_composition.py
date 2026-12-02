@@ -13,7 +13,11 @@ from pathlib import Path
 import pytest
 
 from venomtriage.errors import InvariantError
-from venomtriage.invariants.composition import resolve_mature
+from venomtriage.invariants.composition import (
+    check_composition,
+    composition,
+    resolve_mature,
+)
 from venomtriage.invariants.parsers import parse_fasta
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -100,3 +104,55 @@ def test_resolve_mature_signal_start_zero():
 
 def test_resolve_mature_signal_start_last_index():
     assert resolve_mature("ABC", 2) == "C"
+
+
+# ---- seam D: composition + sum/unknown-residue invariants --------------------
+
+def test_composition_sums_to_length():
+    # Worked example (independent literal): the 20 standard codes, one each.
+    counts = composition("ACDEFGHIKLMNPQRSTVWY")
+    assert counts == dict.fromkeys("ACDEFGHIKLMNPQRSTVWY", 1)
+    assert sum(counts.values()) == 20
+    # AC-3: for each mature fixture, counts sum to the independent length literal.
+    for acc, expected in PANEL_EXPECTATIONS.items():
+        mature = resolve_mature(
+            parse_fasta(FIXTURES / "fasta" / f"{acc}.fasta"), _offsets()[acc]
+        )
+        assert sum(composition(mature).values()) == expected["mature_len"]
+
+
+def test_composition_unknown_residue_raises():
+    with pytest.raises(InvariantError, match="X"):
+        composition("ACDXCFG")
+
+
+def test_composition_selenocysteine_raises():
+    # Risk R-4: only the 20 canonical codes are known; U raises.
+    with pytest.raises(InvariantError, match="U"):
+        composition("MCU")
+
+
+def test_composition_lowercase_rejected():
+    with pytest.raises(InvariantError, match="unknown residue"):
+        composition("acdef")
+
+
+def test_composition_empty_sequence():
+    assert composition("") == {}
+    check_composition({}, 0)
+
+
+def test_check_composition_bad_sum_raises():
+    with pytest.raises(InvariantError, match="composition sum"):
+        check_composition({"A": 73}, 74)
+    check_composition({"A": 74}, 74)  # correct sum: no raise
+    with pytest.raises(InvariantError, match="composition sum"):
+        check_composition({}, 1)
+
+
+def test_invariant_error_is_not_plain_valueerror():
+    # FR-8: invariant breaches are distinguishable from ordinary errors.
+    with pytest.raises(InvariantError) as excinfo:
+        composition("ACDX")
+    assert not isinstance(excinfo.value, ValueError)
+    assert not isinstance(excinfo.value, AssertionError)
