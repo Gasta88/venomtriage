@@ -244,3 +244,51 @@ def test_missing_fixture_names_path_and_other_rows_continue(tmp_path):
     assert "P60615: composition:" in result.errors[0]
     assert str(gone) in result.errors[0]  # error names the offending path
     assert result.checked == 4  # 1 (row 1 short-circuted) + 3 (row 2)
+
+
+# ---- panel shape errors become error entries, never tracebacks ----------------
+
+def test_panel_without_header_is_an_error(tmp_path):
+    panel = tmp_path / "panel.tsv"
+    panel.write_text("", encoding="utf-8")  # not even a header row
+    result = validate_panel(panel, REPO_ROOT)
+    assert len(result.errors) == 1
+    assert result.errors[0].startswith("panel: ")
+    assert result.checked == 0
+
+
+# ---- accession missing from the manifest: data problem, reported (D-1) --------
+
+def test_row_without_manifest_offset_is_a_composition_error(tmp_path):
+    # DEC-a joins panel rows to manifest entries by accession; a row that
+    # names no manifest accession must error, not KeyError-traceback.
+    panel = _write_panel(
+        tmp_path,
+        ["ZZZZZZ\tNotInManifest\tSomewhere where\t"
+         "data/fixtures/fasta/P01391.fasta\tdata/fixtures/pdb/P01391.pdb"],
+    )
+    result = validate_panel(panel, REPO_ROOT)
+    assert len(result.errors) == 1
+    assert "ZZZZZZ: composition: manifest has no pdb_to_unp_offset" \
+        in result.errors[0]
+    assert result.checked == 1  # downstream cells short-circuited (D-1 note)
+
+
+def test_corrupt_fasta_is_per_row_error_and_others_continue(tmp_path):
+    # Edge case (D-1 under parse_fasta's raise contract, README table):
+    # a FASTA with a header but no sequence lines breaches per row; the
+    # second row still runs all three families.
+    bad = tmp_path / "P60615.fasta"
+    bad.write_text(">sp|P60615|header-only\n", encoding="utf-8")
+    panel = _write_panel(
+        tmp_path,
+        [f"P60615\tAlpha-bungarotoxin\tBungarus multicinctus\t{bad}\t"
+         "data/fixtures/pdb/P60615.pdb",
+         "P01391\tAlpha-cobratoxin\tNaja kaouthia\t"
+         "data/fixtures/fasta/P01391.fasta\tdata/fixtures/pdb/P01391.pdb"],
+    )
+    result = validate_panel(panel, REPO_ROOT)
+    assert len(result.errors) == 1
+    assert "P60615: composition:" in result.errors[0]
+    assert "no sequence" in result.errors[0]
+    assert result.checked == 4  # 1 (row 1 short-circuted) + 3 (row 2)
