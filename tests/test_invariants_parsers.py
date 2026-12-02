@@ -62,3 +62,18 @@ def test_parse_uniprot_tsv_field_count_mismatch_raises(tmp_path):
     bad.write_text(f"{header}\nP1\tname\torg\n", encoding="utf-8")
     with pytest.raises(InvariantError, match="field"):
         parse_uniprot_tsv(bad)
+
+
+def test_parse_fasta_empty_sequence_raises(tmp_path):
+    # API contract: no sequence lines after the header -> InvariantError.
+    empty = tmp_path / "header_only.fasta"
+    empty.write_text(">sp|FAKE|Header only\n", encoding="utf-8")
+    with pytest.raises(InvariantError, match="no sequence"):
+        parse_fasta(empty)
+
+
+def test_parse_uniprot_tsv_empty_file_raises(tmp_path):
+    empty = tmp_path / "empty.tsv"
+    empty.write_text("", encoding="utf-8")
+    with pytest.raises(InvariantError, match="empty"):
+        parse_uniprot_tsv(empty)
