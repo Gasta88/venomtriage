@@ -70,5 +70,19 @@
         "sha256": "032a870200d61c62b2dde50578a793d5f6272f11aba6e9532cf52af01fe2a53e"
       }
     }
+  ],
+  "annotations": [
+    {
+      "path": "data/fixtures/disulfides.tsv",
+      "description": "UniProt FT DISULFID features per panel accession (issue-3 AC-6 authoritative annotation, DEC-g); positions verbatim in UniProt precursor numbering; partner_chain 'B' rows from /note 'Interchain (with C-N); in homodimer'.",
+      "source_urls": {
+        "P01391": "https://rest.uniprot.org/uniprotkb/P01391.txt",
+        "P60615": "https://rest.uniprot.org/uniprotkb/P60615.txt",
+        "P01398": "https://rest.uniprot.org/uniprotkb/P01398.txt",
+        "P45639": "https://rest.uniprot.org/uniprotkb/P45639.txt"
+      },
+      "retrieved": "2026-12-02",
+      "sha256": "184ac101442214dbee9cb2924fa7667148db9b0c4a7070a94c7cc9ae66d929e6"
+    }
   ]
 }
