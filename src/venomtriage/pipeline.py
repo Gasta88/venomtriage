@@ -148,8 +148,18 @@ def validate_panel(panel_path, repo_root):
         return ValidationResult(
             0, ["panel: no data rows — refusing silent pass"], []
         )
+    missing = {"accession", "fasta_path", "pdb_path"} - set(rows[0])
+    if missing:
+        return ValidationResult(
+            0,
+            [f"panel: missing required column(s): {', '.join(sorted(missing))}"],
+            [],
+        )
 
-    offsets = _manifest_offsets(repo_root)
+    try:
+        offsets = _manifest_offsets(repo_root)
+    except (FileNotFoundError, json.JSONDecodeError, KeyError) as exc:
+        return ValidationResult(0, [f"manifest: {exc}"], [])
     errors = []
     notes = []
     checked = 0
@@ -157,19 +167,19 @@ def validate_panel(panel_path, repo_root):
         acc = row["accession"]
         try:
             mature = _validate_composition(acc, row, repo_root, offsets)
-        except (InvariantError, FileNotFoundError) as exc:
+        except (InvariantError, OSError, UnicodeDecodeError) as exc:
             errors.append(f"{acc}: composition: {exc}")
             checked += 1
             continue  # downstream families consume `mature` — D-1 note
         checked += 1
         try:
             _validate_disulfides(acc, row, repo_root, mature)
-        except (InvariantError, FileNotFoundError) as exc:
+        except (InvariantError, OSError, UnicodeDecodeError) as exc:
             errors.append(f"{acc}: disulfides: {exc}")
         checked += 1
         try:
             _validate_pdb_chains(acc, row, repo_root, mature, notes)
-        except (InvariantError, FileNotFoundError) as exc:
+        except (InvariantError, OSError, UnicodeDecodeError) as exc:
             errors.append(f"{acc}: pdb-chains: {exc}")
         checked += 1
     return ValidationResult(checked, errors, notes)
