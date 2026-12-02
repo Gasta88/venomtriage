@@ -17,11 +17,60 @@ make ci                   # the single required gate: pytest + compileall lint
 Tests import the package without installing it via pytest's
 `pythonpath = ["src"]` (`pyproject.toml`).
 
+## Commands
+
+Console entry point `venomtriage` (= `venomtriage.cli:main`). Every command
+runs **offline**: `validate`/`run` only read committed files under the repo
+root, `fetch` is a print-only stub, and neither `cli.py` nor `pipeline.py`
+imports a network module (`urllib`/`socket`/`http`/`requests`) — pinned by
+`tests/test_cli_fetch.py::test_fetch_modules_import_no_network`. Output is
+deterministic: identical checkout ⇒ identical stdout and exit code
+(panel-row order × fixed family order; no timestamps, no randomness).
+
+| command | flags | behavior |
+|---------|-------|----------|
+| `venomtriage validate --panel PATH` | `--panel` (required) | Runs all three invariant families — composition, disulfides, pdb-chains — over every panel row; **collects all** failures, never fail-fast (D-1). |
+| `venomtriage run --offline --panel PATH --out DIR` | `--panel`, `--out` (required), `--offline` (accepted; `run` is offline by construction) | Executes the validate pipeline, then prints a stub-report notice. `--out` is **declarative**: no files are written and no directories created — report generation is a separate slice. |
+| `venomtriage fetch --panel PATH` | `--panel` (required) | Stub: prints a message, performs no network I/O, and never reads the panel bytes (real fetch deferred to Phase 2+). |
+| `venomtriage --version` | — | Prints `venomtriage 0.1.0`, exit 0. |
+
+### Exit codes
+
+| rc | when |
+|----|------|
+| 0 | every check passed (`validate`/`run`) · `--version` · `fetch` (stub always succeeds) |
+| 1 | any invariant error, empty panel, or missing panel file (`validate`/`run`) · no subcommand (legacy `Usage:` line on **stdout**) |
+| 2 | argparse usage error: missing/invalid flag or unknown subcommand (usage on **stderr**) |
+
+### Output line formats
+
+```
+validate: PASS — 4 accessions × 3 families (composition, disulfides, pdb-chains)
+validate: ERROR — {accession}: {family}: {InvariantError message}
+validate: NOTE — {accession}: pdb-chains: {n} unresolved mature positions: {…}
+validate: FAIL — {n} error(s)
+validate: ERROR — panel not found: {path}
+run: report generation is stubbed — no files written to {out} (report is a separate slice)
+run: FAILED — validate errors; report stub not reached
+fetch: stub — no network performed (real fetch deferred to Phase 2+) — panel: {path}
+Usage: venomtriage [--version] <command>
+```
+
+`map_residues` gaps are **NOTE lines, never failures** (DEC-i): they do not
+affect the exit code. An empty panel (header but zero data rows) is an
+error, never a silent pass. The Python API behind the CLI is
+`venomtriage.pipeline.validate_panel(panel_path, repo_root) ->
+ValidationResult(checked, errors, notes)` — the same contract the report and
+fetch slices will consume (see `decisions.md`, 2026-12-02 CLI orchestration
+entry).
+
 ## Layout
 
 ```
 src/venomtriage/
   cli.py                  # console entry point (venomtriage = venomtriage.cli:main)
+                          # argparse: validate / run / fetch / --version
+  pipeline.py             # validate_panel: panel-wide orchestration -> ValidationResult
   errors.py               # VenomtriageError / InvariantError
   invariants/
     parsers.py            # parse_fasta, parse_uniprot_tsv
@@ -32,6 +81,8 @@ src/venomtriage/
                           # DISULFIDE_SCHEMA, validate_disulfide_table
     pdb_records.py        # pdb_chain_for_accession, parse_pdb_ssbonds
                           # (SSBOND/DBREF connectivity records only)
+    pdb_chains.py         # parse_pdb, verify_chain_identity, select_toxin_chain,
+                          # map_residues (SEQRES/ATOM/DBREF fixed-column reader)
   adapters/
     sasa.py               # compute_sasa  -> raises ModuleNotFoundError (install hint)
     mhci.py               # predict_mhci  -> raises ModuleNotFoundError (install hint)
@@ -51,6 +102,12 @@ tests/
   test_invariants_disulfides.py  # seams H/I/L: bond model, engine, table schema
   test_invariants_pdb_records.py # seam J: SSBOND/DBREF extraction
   test_invariants_disulfide_panel.py # seams K/M: panel invariants + AC-6 + gate
+  test_invariants_pdb_chains.py  # seams N/O: chain identity, residue mapping
+  test_invariants_structure_panel.py # seams P/Q: structure fixtures + gate
+  test_pipeline.py        # seam S: validate_panel contract (issue-5)
+  test_cli_validate.py    # seam R: `venomtriage validate` (issue-5)
+  test_cli_run.py         # seam R: `venomtriage run` stub semantics (issue-5)
+  test_cli_fetch.py       # seam R: `venomtriage fetch` + regression pins (issue-5)
 ```
 
 ## Panel (`data/fixtures/panel.tsv`)
