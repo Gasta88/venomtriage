@@ -1,0 +1,141 @@
+"""Seam V — fixture-mutation suite (issue-6, AC-1…AC-7 + AC-9).
+
+Each mutation test copies committed fixture bytes into pytest's
+``tmp_path``, applies exactly **one** corruption, calls the public invariant
+function that guards the corrupted relation, and asserts the specific
+``InvariantError`` message (FR-1). Committed fixtures are never modified
+(DEC-a): ``tests/test_fixtures.py`` stays green as the hermeticity proof.
+
+Expected values are independent (findings §2.10): committed-bytes literals
+from specs/issue-6-findings.md §2.8/§2.9 or the mutation definitions
+themselves (e.g. 73 = 74 − 1) — never recomputed by the module under test.
+
+DEC-m scope: ``_reference_chain`` serves AC-1 and the FR-9 negative control
+**only**; AC-3's SSBOND chain comes from ``pdb_chain_for_accession``.
+"""
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from venomtriage.errors import InvariantError
+from venomtriage.invariants import parse_fasta, resolve_mature
+from venomtriage.invariants.pdb_chains import (
+    parse_pdb,
+    select_toxin_chain,
+    verify_chain_identity,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = REPO_ROOT / "data" / "fixtures"
+FASTA_DIR = FIXTURES / "fasta"
+PDB_DIR = FIXTURES / "pdb"
+STRUCT_DIR = FIXTURES / "structures"
+MANIFEST = FIXTURES / "manifest.json"
+
+P60615_FASTA = FASTA_DIR / "P60615.fasta"
+P45639_FASTA = FASTA_DIR / "P45639.fasta"
+P60615_PDB = PDB_DIR / "P60615.pdb"
+P45639_PDB = PDB_DIR / "P45639.pdb"
+YI7_PDB = STRUCT_DIR / "1YI7.pdb"
+
+# Independent expected literals (findings §2.9): P60615 precursor is 95
+# residues with manifest offset 21 -> mature 74; P45639 mature is 36.
+P60615_MATURE_LEN = 74
+P45639_MATURE_LEN = 36
+
+# Expected raise substrings (findings §2.8 message skeletons + the mutation
+# definitions). FR-12: the seven AC keys' values are pairwise distinct and
+# mutually non-containment — pinned by test_distinctness_register.
+EXPECTED_MESSAGES = {
+    "AC-1": (
+        f"chain identity mismatch: pdb len {P60615_MATURE_LEN} vs mature "
+        f"len {P60615_MATURE_LEN - 1}"
+    ),
+    "AC-1_detail": "identical over the shared prefix",
+    "AC-2": "unknown residue 'X' at index 0",
+    "AC-3": "disulfide position 19 is 'S', not Cys",
+    "AC-4": "SEQRES record names unknown residue 'MSE'",
+    "AC-5": (
+        f"lies outside the mature chain: position {P45639_MATURE_LEN + 1} "
+        f"is not in 1..{P45639_MATURE_LEN}"
+    ),
+    "AC-6": "composition table row 0 missing required column 'count'",
+    "AC-7": (
+        f"composition sum {P45639_MATURE_LEN + 1} != mature length "
+        f"{P45639_MATURE_LEN}"
+    ),
+}
+
+
+def _offsets():
+    """Manifest ``pdb_to_unp_offset`` map (DEC-e: consumed, not re-derived)."""
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    return {
+        entry["accession"]: entry["pdb"]["pdb_to_unp_offset"]
+        for entry in manifest["fixtures"]
+    }
+
+
+def _reference_chain(pdb_path, fasta_path, offset):
+    """Derived reference chain sequence for the unmutated committed pair.
+
+    DEC-m scope: AC-1 and the negative control ONLY — never AC-3's SSBOND
+    chain (that resolves via ``pdb_chain_for_accession``, DEC-g). Nothing
+    is hard-coded: mature via ``resolve_mature`` (DEC-e), chain via the
+    ``select_toxin_chain`` SEQRES scan (DEC-h), sequence via ``parse_pdb``.
+    """
+    mature = resolve_mature(parse_fasta(fasta_path), offset)
+    chain = select_toxin_chain(pdb_path, mature)
+    return parse_pdb(pdb_path)[chain]
+
+
+def _mutated_fasta_copy(tmp_path, source, mutate):
+    """Copy a committed FASTA into ``tmp_path`` with ``mutate`` applied to
+    the concatenated sequence. The ``>`` header is preserved verbatim (R-6)
+    so ``parse_fasta`` succeeds before the invariant under test runs."""
+    lines = source.read_text(encoding="utf-8").splitlines()
+    header = lines[0]
+    assert header.startswith(">"), header
+    sequence = "".join(ln.strip() for ln in lines[1:] if ln.strip())
+    destination = tmp_path / source.name
+    destination.write_text(f"{header}\n{mutate(sequence)}\n", encoding="utf-8")
+    return destination
+
+
+# ---- AC-1: chain arithmetic (FR-2) -------------------------------------------
+
+def test_ac1_chain_arithmetic_truncation_raises(tmp_path):
+    # Drop the final residue of a P60615 FASTA copy (95 -> 94): the mature
+    # chain becomes 73 while the derived SEQRES reference stays 74, so
+    # verify_chain_identity must raise naming both lengths (findings §2.8
+    # pdb_chains.py:196; 74 = §2.9 literal, 73 = 74 - 1 by mutation def).
+    offset = _offsets()["P60615"]
+    reference = _reference_chain(P60615_PDB, P60615_FASTA, offset)
+    truncated = _mutated_fasta_copy(tmp_path, P60615_FASTA, lambda seq: seq[:-1])
+    mature = resolve_mature(parse_fasta(truncated), offset)
+    # Mutation-definition preconditions (independent of the module under test).
+    assert len(reference) == P60615_MATURE_LEN
+    assert len(mature) == P60615_MATURE_LEN - 1
+    with pytest.raises(
+        InvariantError, match=re.escape(EXPECTED_MESSAGES["AC-1"])
+    ) as excinfo:
+        verify_chain_identity(reference, mature)
+    # Truncation keeps the shared prefix identical — the detail clause of
+    # the same raise (findings §2.8: detail = "identical over the shared
+    # prefix" when no divergence index exists).
+    assert EXPECTED_MESSAGES["AC-1_detail"] in str(excinfo.value)
+
+
+# ---- FR-9: negative control (harness proves itself) --------------------------
+
+def test_negative_control_unmutated_pair_passes():
+    # The suite must fail on corruption, not on a broken harness: the
+    # unmutated committed pair returns None (no raise) through the exact
+    # helper path AC-1 uses (DEC-h equality contract).
+    offset = _offsets()["P60615"]
+    reference = _reference_chain(P60615_PDB, P60615_FASTA, offset)
+    mature = resolve_mature(parse_fasta(P60615_FASTA), offset)
+    assert verify_chain_identity(reference, mature) is None
