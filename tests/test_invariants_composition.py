@@ -1,8 +1,8 @@
 """Seam-C/D/E contract tests for composition invariants (issue-2 S3-S5).
 
-Offline-only; expected values are independent literals from
-specs/issue-2-findings.md (§2.4 sequences/prefixes, §2.6 offset arithmetic)
-and the committed PDB SEQRES records — never recomputed by the code under
+Offline-only; expected values are independent literals (sequences,
+prefixes, offset arithmetic) and the committed PDB SEQRES records — never
+recomputed by the code under
 test. Mature-boundary source: DEC-e Option A (signal_start ==
 manifest.pdb_to_unp_offset, gated by the SEQRES equivalence test below).
 """

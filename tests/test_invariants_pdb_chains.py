@@ -2,16 +2,16 @@
 
 Fixed-column parsing contract: chain sequences come from slicing the
 documented PDB columns, never whitespace-split. Expected values are
-independent: verbatim committed record bytes (specs/issue-4-findings.md
-§2.7), the committed FASTAs + manifest offsets (DEC-e), and hand-built
+independent: verbatim committed record bytes, the committed FASTAs +
+manifest offsets (DEC-e), and hand-built
 record literals spelled out here. Nothing is recomputed by the module
 under test.
 
 Column map (1-based PDB columns; SEQRES): serNum 8-10, chainID 12,
 numberOfResidues 14-17, residue names 20-78 (thirteen 3-char names 4
 apart). Verified against the committed fixture bytes at implementation
-time — see specs/issue-4-progress.md (external-docs corrections to the
-spec table: numRes is line[13:17], not line[13:16]).
+time (external-docs corrections to the spec table: numRes is
+line[13:17], not line[13:16]).
 """
 
 import json

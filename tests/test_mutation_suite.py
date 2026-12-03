@@ -6,9 +6,9 @@ function that guards the corrupted relation, and asserts the specific
 ``InvariantError`` message (FR-1). Committed fixtures are never modified
 (DEC-a): ``tests/test_fixtures.py`` stays green as the hermeticity proof.
 
-Expected values are independent (findings §2.10): committed-bytes literals
-from specs/issue-6-findings.md §2.8/§2.9 or the mutation definitions
-themselves (e.g. 73 = 74 − 1) — never recomputed by the module under test.
+Expected values are independent: committed-bytes literals or the mutation
+definitions themselves (e.g. 73 = 74 − 1) — never recomputed by the
+module under test.
 
 DEC-m scope: ``_reference_chain`` serves AC-1 and the FR-9 negative control
 **only**; AC-3's SSBOND chain comes from ``pdb_chain_for_accession``.

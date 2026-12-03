@@ -1,8 +1,7 @@
 """Seam J — PDB connectivity-record reader (issue-3 S4, FR-8).
 
-Offline; expected bond sets are the verbatim `SSBOND` records from
-specs/issue-3-findings.md §2.5 and the `DBREF` records from §2.7 — never
-recomputed by the code under test. The reader touches header connectivity
+Offline; expected bond sets are the verbatim `SSBOND` and `DBREF` records
+in the committed fixtures — never recomputed by the code under test. The reader touches header connectivity
 records only: no ATOM/HETATM coordinates, distances, occupancies, geometry
 or model iteration (Out of Scope: "PDB structure validation").
 """

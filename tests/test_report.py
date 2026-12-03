@@ -128,7 +128,7 @@ def test_per_row_composition_sum_equals_mature_length(data):
 
 def test_composition_rows_shape_measured(data):
     # API-contract NEEDS VERIFICATION item (c), measured red-first in S1
-    # and recorded in specs/issue-7-progress.md: composition() emits no
+    # and recorded during implementation: composition() emits no
     # zero-count rows (P60615 has all 20 standard codes; the others
     # fewer), rows are residue-ascending, counts are positive.
     counts_by_acc = {row["accession"]: row["composition"] for row in data["rows"]}

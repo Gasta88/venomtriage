@@ -3,9 +3,9 @@
 End-to-end pipeline over the four committed panel fixtures:
 ``parse_fasta → resolve_mature → parse_pdb_ssbonds → validate_disulfides →
 validate_disulfide_table`` (AC-7). Offline; expected values are independent
-literals from specs/issue-3-findings.md §2.4 (Cys counts 10/10/10/8), §2.5
-(SSBOND bond counts 5/5/5/4) and §2.7 (DBREF ranges 1–74 / 1–71 / 1–66 /
-1–36) — never recomputed by the code under test. The mature chain comes
+literals measured from the committed fixtures (Cys counts 10/10/10/8;
+SSBOND bond counts 5/5/5/4; DBREF ranges 1–74 / 1–71 / 1–66 / 1–36) —
+never recomputed by the code under test. The mature chain comes
 from issue-2's ``resolve_mature`` with the manifest offset (DEC-e, consumed
 not re-derived). Seam M re-runs the `make ci` gate commands as CI does.
 """

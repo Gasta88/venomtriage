@@ -4,7 +4,7 @@ Committed non-panel structure fixtures (DEC-j placement) driven end-to-end
 through the chain reader/selector/mapper:
 
 * ``2QC1.pdb`` — alpha-bungarotoxin bound to the mouse AChR alpha-subunit.
-  Fetch-time finding (DEC-k, specs/issue-4-progress.md): its toxin chain A
+  Fetch-time finding (DEC-k): its toxin chain A
   is UniProt **P60616** "Alpha-bungarotoxin isoform V31" — 74 residues
   differing from the panel's P60615 mature chain at exactly one position
   (mature position 31: P60615 'A', 2QC1 'V'). DEC-h strict equality is
@@ -56,7 +56,7 @@ THREE_TO_ONE = {
     "SER": "S", "THR": "T", "TRP": "W", "TYR": "Y", "VAL": "V",
 }
 
-# DEC-k fetch-time evidence, logged in specs/issue-4-progress.md.
+# DEC-k fetch-time evidence.
 P60615_TO_P60616_DIVERGENCE = (31, "A", "V")
 PANEL_MATURE_LEN = 74
 

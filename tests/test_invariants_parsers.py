@@ -2,8 +2,8 @@
 
 Offline-only by constraint: these tests read committed fixtures and never
 touch the network. Expected values come from independent sources — the
-verbatim FASTA sequences and char counts in specs/issue-2-findings.md §2.4
-and the DEC-a panel header in §2.5 — never recomputed by the code under test.
+verbatim FASTA sequences and char counts measured from the fixtures, and
+the DEC-a panel header — never recomputed by the code under test.
 """
 
 from pathlib import Path

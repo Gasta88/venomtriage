@@ -1,11 +1,9 @@
 """Seams H/I/L — disulfide engine, model surface + table schema (issue-3).
 
-Offline; expected values are independent literals from
-specs/issue-3-findings.md §2.4 (verbatim FASTA sequences + hand-measured
-cysteine positions/counts), §2.5 (verbatim SSBOND records for the P45639
-table rows) and the normative raise-vs-flag decision table in
-specs/issue-3-spec.md (hand-derived worked examples) — never recomputed
-by the code under test. Semantics: DEC-f (strict Cys/2 with explicit
+Offline; expected values are independent literals (verbatim FASTA
+sequences + hand-measured cysteine positions/counts, the committed SSBOND
+records for the P45639 table rows, and hand-derived raise-vs-flag worked
+examples) — never recomputed by the code under test. Semantics: DEC-f (strict Cys/2 with explicit
 allow_partial opt-in; interchain/partial are flags, never errors).
 """
 

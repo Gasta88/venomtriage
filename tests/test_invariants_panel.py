@@ -3,8 +3,8 @@
 End-to-end composition pipeline over the four committed panel fixtures:
 parse → resolve_mature → composition → check_composition →
 validate_composition_table. Offline; expected mature lengths are the
-independent literals from specs/issue-2-findings.md §2.6
-(95−21 / 71−0 / 87−21 / 36−0), never recomputed by the code under test.
+independent literals (95−21 / 71−0 / 87−21 / 36−0), never recomputed by
+the code under test.
 """
 
 import json

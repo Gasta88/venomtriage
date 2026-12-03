@@ -3,9 +3,9 @@
 In-process orchestration seam below the CLI process seam (R): panel-wide
 runs of the three invariant families with collect-all error semantics
 (D-1), the empty-panel rule (D-2) and the NOTE-vs-error split (FR-8,
-DEC-i). Expected values are independent literals from
-specs/issue-5-findings.md §2.10 (the three green panel suites'
-assertions) and this spec's stated error shapes — never recomputed by
+DEC-i). Expected values are independent literals from the three green
+panel suites' assertions and this spec's stated error shapes — never
+recomputed by
 the code under test. Synthetic breach data is test-local (`tmp_path`);
 committed fixtures are read-only and never modified (DEC-a).
 """
@@ -55,7 +55,7 @@ def test_committed_panel_passes_with_no_errors():
     assert result.checked == 12
     # C-7/DEC-i: panel `unresolved` counts are deliberately NOT pinned
     # anywhere in the repo — notes may be empty or not, but they never
-    # add errors (measured and recorded in specs/issue-5-progress.md).
+    # add errors (measured during implementation).
 
 
 # ---- composition breach: exactly one error naming accession + family ---------

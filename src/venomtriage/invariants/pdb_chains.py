@@ -8,8 +8,7 @@ network, no third-party parsers (Constraints; issue-3's ``pdb_records``
 module deliberately never parses ATOM, so this reader lives apart).
 
 Fixed-column field map (1-based PDB columns, wwPDB File Format v3.3,
-verified against the committed fixture bytes — see
-specs/issue-4-progress.md):
+verified against the committed fixture bytes):
 
 ============  =====================  ==========================
 Record        Field                  Slice (0-based)
