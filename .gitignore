@@ -8,3 +8,7 @@ __pycache__/
 .coverage
 .coverage.*
 htmlcov/
+
+# issue-7 determinism gate scratch dirs (make determinism)
+.ci-out-a/
+.ci-out-b/
