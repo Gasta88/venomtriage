@@ -34,6 +34,11 @@ from pathlib import Path
 
 import venomtriage.adapters
 from venomtriage import __version__
+from venomtriage.adapters.sasa import (
+    backend_provenance,
+    compute_sasa,
+    validate_sasa_table,
+)
 from venomtriage.errors import InvariantError
 from venomtriage.invariants import (
     composition,
@@ -183,6 +188,17 @@ def _collect_disulfides(accession, pdb_path, mature):
     )
 
 
+def _mature_chain(row, repo_root, offsets):
+    """Mature chain via parse_fasta → resolve_mature(manifest offset, DEC-e)."""
+    accession = row["accession"]
+    precursor = parse_fasta(repo_root / row["fasta_path"])
+    if accession not in offsets:
+        raise InvariantError(
+            f"manifest has no pdb_to_unp_offset for accession {accession}"
+        )
+    return resolve_mature(precursor, offsets[accession])
+
+
 def _collect_row(row, repo_root, offsets):
     """Per-accession report data via the public APIs (FR-10): parse_fasta →
     resolve_mature(manifest offset, DEC-e) → composition (schema-validated);
@@ -191,12 +207,7 @@ def _collect_row(row, repo_root, offsets):
     never raw PDB resSeq; unresolved counts are NOTE-class data reported
     as-is, never a failure, DEC-l rule 2)."""
     accession = row["accession"]
-    precursor = parse_fasta(repo_root / row["fasta_path"])
-    if accession not in offsets:
-        raise InvariantError(
-            f"manifest has no pdb_to_unp_offset for accession {accession}"
-        )
-    mature = resolve_mature(precursor, offsets[accession])
+    mature = _mature_chain(row, repo_root, offsets)
     counts = composition(mature)
     composition_rows = [
         {"residue": residue, "count": count}
@@ -305,6 +316,70 @@ def _reconciliation(rows, totals):
     return checks
 
 
+def _collect_sasa(panel_rows, repo_root, offsets, adapters):
+    """issue-25 FR-1/FR-2/FR-4/FR-6: the optional SASA section.
+
+    Collected only when ``collect_adapters()`` reports ``sasa`` present. Then
+    each panel row's mature chain is scored by the unchanged ``compute_sasa``
+    (chain identity/numbering via DEC-h/i), rows are panel-row order × ascending
+    position, and the table is validated against ``SASA_SCHEMA`` before the
+    caller can write anything. When the extra is absent the section is the
+    exact ``missing`` shape with the pinned install hint and no rows.
+    """
+    status_row = next(
+        (entry for entry in adapters if entry["adapter"] == "sasa"), None
+    )
+    if status_row is None or status_row["status"] != "present":
+        return {
+            "status": "missing",
+            "hint": status_row["detail"] if status_row else "",
+            "backend": None,
+            "inputs": [],
+            "rows": [],
+            "per_accession": [],
+        }
+
+    inputs, rows, per_accession = [], [], []
+    for row in panel_rows:
+        accession = row["accession"]
+        mature = _mature_chain(row, repo_root, offsets)
+        pdb_path = repo_root / row["pdb_path"]
+        result = compute_sasa(pdb_path, mature)
+        inputs.append(
+            {
+                "accession": accession,
+                "path": row["pdb_path"],
+                "sha256": sha256_file(pdb_path),
+            }
+        )
+        per_accession.append(
+            {
+                "accession": accession,
+                "chain": result.chain,
+                "unresolved": list(result.unresolved),
+            }
+        )
+        rows.extend(
+            {
+                "accession": accession,
+                "position": residue.position,
+                "residue": residue.residue,
+                "sasa": residue.sasa,
+            }
+            for residue in result.residues
+        )
+    validate_sasa_table(rows)
+    inputs.sort(key=lambda entry: (entry["path"], entry["accession"]))
+    return {
+        "status": "present",
+        "hint": "",
+        "backend": backend_provenance(probe_radius=1.4, n_points=100),
+        "inputs": inputs,
+        "rows": rows,
+        "per_accession": per_accession,
+    }
+
+
 def build_report(panel_path, repo_root):
     """Collect the report payload (pure, offline, deterministic).
 
@@ -322,6 +397,8 @@ def build_report(panel_path, repo_root):
         raise InvariantError("panel has no data rows — refusing empty report")
     offsets = _manifest_offsets(repo_root)
     rows = [_collect_row(row, repo_root, offsets) for row in panel_rows]
+    adapters = collect_adapters()
+    sasa = _collect_sasa(panel_rows, repo_root, offsets, adapters)
     totals = {
         "accessions": len(rows),
         "mature_length_sum": sum(row["mature_length"] for row in rows),
@@ -351,7 +428,8 @@ def build_report(panel_path, repo_root):
         "rows": rows,
         "totals": totals,
         "reconciliation": reconciliation,
-        "adapters": collect_adapters(),
+        "adapters": adapters,
+        "sasa": sasa,
     }
 
 
@@ -442,26 +520,68 @@ def _render_markdown(data):
             for entry in data["adapters"]
         ],
     )
-    lines += [
-        "",
-        "No adapter-derived values are reported; `missing` means no result "
-        "was computed.",
-        "",
-        "## Tables",
-        "",
+    sasa_present = data["sasa"]["status"] == "present"
+    lines += [""]
+    if sasa_present:
+        lines += [
+            "SASA values are adapter-derived and labeled with the backend "
+            "version and input SHA256 (see the SASA section).",
+        ]
+    else:
+        lines += [
+            "No adapter-derived values are reported; `missing` means no result "
+            "was computed.",
+        ]
+    lines += ["", "## SASA", ""]
+    lines += _sasa_markdown(data["sasa"])
+    tables_index = (
         "- tables/composition.csv · tables/disulfides.csv · "
-        "tables/chains.csv · tables/adapters.csv",
-        "",
-    ]
+        "tables/chains.csv · tables/adapters.csv"
+    )
+    if sasa_present:
+        tables_index += " · tables/sasa.csv"
+    lines += ["", "## Tables", "", tables_index, ""]
     return "\n".join(lines)
+
+
+def _sasa_markdown(sasa):
+    """The ``## SASA`` body (issue-25 FR-2): status, then either the install
+    reason (missing) or backend + per-input SHA256 + per-accession summary."""
+    if sasa["status"] != "present":
+        return ["- status: missing", f"- reason: {sasa['hint']}"]
+    backend = sasa["backend"]
+    lines = [
+        "- status: present",
+        (
+            f"- backend: {backend['name']} {backend['version']} · "
+            f"{backend['algorithm']} (probe_radius={backend['probe_radius']}, "
+            f"n_points={backend['n_points']})"
+        ),
+    ]
+    lines += [f"- input: {entry['path']} {entry['sha256']}" for entry in sasa["inputs"]]
+    lines += [""]
+    lines += _md_table(
+        ["accession", "chain", "residues", "unresolved"],
+        [
+            [
+                entry["accession"],
+                entry["chain"],
+                sum(1 for row in sasa["rows"] if row["accession"] == entry["accession"]),
+                ";".join(str(position) for position in entry["unresolved"]),
+            ]
+            for entry in sasa["per_accession"]
+        ],
+    )
+    return lines
 
 
 def write_report(data, out_dir):
     """Serialize the report payload under ``out_dir`` (FR-1).
 
     Creates ``out_dir`` (and its ``tables/`` subdir) and writes the six
-    artifacts (report.md, report.json, four tables); returns the written
-    paths. Refuses a payload whose reconciliation checks do not all pass
+    artifacts (report.md, report.json, four tables), plus
+    ``tables/sasa.csv`` only when the SASA section is ``present``; returns
+    the written paths. Refuses a payload whose reconciliation checks do not all pass
     (FR-3: "a report that cannot reconcile is never written") — no
     directory or file is created in that case.
     """
@@ -475,6 +595,9 @@ def write_report(data, out_dir):
             f"report reconciliation failed — refusing to write: "
             f"{'; '.join(failed)}"
         )
+    sasa = data.get("sasa", {"status": "missing"})
+    if sasa["status"] == "present":
+        validate_sasa_table(sasa["rows"])  # FR-4: before any artifact exists
     out_dir = Path(out_dir)
     tables_dir = out_dir / "tables"
     tables_dir.mkdir(parents=True, exist_ok=True)
@@ -549,5 +672,18 @@ def write_report(data, out_dir):
         ],
     )
     written.append(adapters_path)
+
+    if sasa["status"] == "present":
+        # FR-1/FR-7: fixed .4f text, LF-only, panel-row × ascending position.
+        sasa_path = tables_dir / "sasa.csv"
+        _write_csv(
+            sasa_path,
+            ["accession", "position", "residue", "sasa"],
+            [
+                [row["accession"], row["position"], row["residue"], f"{row['sasa']:.4f}"]
+                for row in sasa["rows"]
+            ],
+        )
+        written.append(sasa_path)
 
     return written
