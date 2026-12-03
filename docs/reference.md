@@ -299,8 +299,9 @@ Establishes that a PDB chain **is** the mature chain by sequence match — never
 assumed from a chain letter, a PDB ID, or a `DBREF` annotation — and bridges
 resolved `ATOM` residues to 1-based mature positions, reporting the gaps.
 Stdlib-only fixed-column parsing of `SEQRES`/`ATOM`/`DBREF`; no network, no
-Biopython, no coordinate/geometry interpretation (SASA and structure metrics
-are out of scope).
+Biopython, no coordinate/geometry interpretation in this module. Structure
+metrics such as SASA are provided only by optional adapters (see
+[§Adapters](#adapters)).
 
 ```python
 from venomtriage.invariants.parsers import parse_fasta
@@ -391,10 +392,12 @@ error message".
 
 ## Adapters
 
-`compute_sasa()` and `predict_mhci()` are stubs that raise
-`ModuleNotFoundError` with an install hint (`pip install …`). Real backends
-(FreeSASA/Biopython, MHCflurry) arrive in Phase 2+; the hinted extras
-`[structure]`/`[mhci]` are forward-looking and not yet defined.
+`compute_sasa()` is implemented behind the optional `[structure]` extra
+(`biopython>=1.81`, Biopython's native Shrake–Rupley `Bio.PDB.SASA`). Without
+the extra it raises `ModuleNotFoundError` naming `pip install venomtriage[structure]`.
+`predict_mhci()` remains a stub that raises `ModuleNotFoundError`, and the
+`[mhci]` extra is still undefined (MHCflurry arrives in a later phase).
+No SASA value is rendered in reports yet; report rendering is a follow-up issue.
 
 ## Full source layout
 
@@ -417,7 +420,7 @@ src/venomtriage/
     pdb_chains.py         # parse_pdb, verify_chain_identity, select_toxin_chain,
                           # map_residues (SEQRES/ATOM/DBREF fixed-column reader)
   adapters/
-    sasa.py               # compute_sasa  -> raises ModuleNotFoundError (install hint)
+    sasa.py               # compute_sasa  -> implemented behind [structure]; lazy Bio import
     mhci.py               # predict_mhci  -> raises ModuleNotFoundError (install hint)
 data/fixtures/
   panel.tsv               # analysis panel: one row per accession
@@ -429,7 +432,7 @@ data/fixtures/
 tests/
   test_smoke.py           # CLI process + import API
   test_fixtures.py        # committed data contract + SHA256 recomputation
-  test_adapters.py        # adapter stub contract
+  test_adapters.py        # adapter contract: SASA behind [structure] (missing + installed paths), mhci stub
   test_invariants_parsers.py
   test_invariants_composition.py
   test_invariants_panel.py

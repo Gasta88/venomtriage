@@ -21,3 +21,19 @@ jobs:
       - run: pip install -e .
       - run: venomtriage --version
       - run: make ci
+
+  # issue-24: optional, NON-required job. Installs the [structure] extra and
+  # runs only the adapters seam, where the installed-path SASA tests execute
+  # (they skip in the required `ci` job). continue-on-error keeps it from
+  # gating merges; the required `ci` job above stays stdlib-only.
+  structure-extra:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pytest
+      - run: pip install -e '.[structure]'
+      - run: python -m pytest tests/test_adapters.py -v
