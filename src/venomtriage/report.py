@@ -256,8 +256,8 @@ def _reconciliation(rows, totals):
             row["mature_length"],
         )
         add(
-            f"{acc} 2·intrachain + interchain == cys count",
-            2 * row["intrachain_bonds"] + row["interchain_bonds"],
+            f"{acc} 2·intrachain + interchain + unpaired == cys count",
+            2 * row["intrachain_bonds"] + row["interchain_bonds"] + row["unpaired_cys"],
             row["cys_count"],
         )
     add(

@@ -484,7 +484,7 @@ def test_reconciliation_covers_per_accession_and_grand_checks(data):
     for row in data["rows"]:
         assert f"{row['accession']} composition sum == mature length" in names
         assert f"{row['accession']} resolved + unresolved == mature length" in names
-        assert f"{row['accession']} 2·intrachain + interchain == cys count" in names
+        assert f"{row['accession']} 2·intrachain + interchain + unpaired == cys count" in names
     for grand in (
         "totals.mature_length_sum == sum(rows[mature_length])",
         "totals.composition_counts_sum == sum(tables/composition.csv[count])",
