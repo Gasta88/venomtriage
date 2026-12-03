@@ -256,17 +256,26 @@ def test_installed_rounding_ascending_and_finite_values():
         assert list(result.unresolved) == sorted(result.unresolved), accession
 
 
-def test_installed_two_runs_are_equal_and_serialise_identically():
+@pytest.mark.parametrize("accession", ["P60615", "P45639"])
+def test_installed_two_runs_are_equal_and_serialise_identically(accession):
+    # Spec §Integration: 1ABT (P60615, 4 models) and 1CHL (P45639, 7 models)
+    # return one value per mature position (no per-model duplication).
     pytest.importorskip("Bio")
     import json as _json
 
-    pdb, mature = _panel_cases()[0][1], _panel_cases()[0][2]
+    case = next(c for c in _panel_cases() if c[0] == accession)
+    _, pdb, mature = case
     first = compute_sasa(pdb, mature)
     second = compute_sasa(pdb, mature)
     assert first == second
     assert _json.dumps(first._asdict(), sort_keys=True) == _json.dumps(
         second._asdict(), sort_keys=True
     )
+    positions = [r.position for r in first.residues]
+    assert len(positions) == len(set(positions)), accession  # no per-model duplicates
+    assert set(positions) <= set(range(1, len(mature) + 1)), accession
+    assert set(positions).isdisjoint(first.unresolved), accession
+    assert set(positions) | set(first.unresolved) == set(range(1, len(mature) + 1)), accession
 
 
 def test_installed_explicit_default_probe_parameters_match_defaults():
@@ -506,6 +515,46 @@ def test_installed_malformed_inputs_follow_the_error_contract(tmp_path):
     )
     with pytest.raises(InvariantError):  # insertion code breaks the bridge
         compute_sasa(bad_icode, mature)
+
+
+def test_installed_unknown_residue_name_propagates_invariant_error(tmp_path):
+    pytest.importorskip("Bio")
+    from venomtriage.errors import InvariantError
+
+    # Rename residue 5 (chain A, resSeq 5, all models) to UNK in a tmp copy.
+    pdb, mature = _panel_cases()[0][1], _panel_cases()[0][2]
+
+    def unknown_name(lines):
+        return [
+            (ln[:17] + "UNK" + ln[20:])
+            if ln.startswith("ATOM") and ln[21] == "A" and int(ln[22:26]) == 5
+            else ln
+            for ln in lines
+        ]
+
+    unk = _copy_lines(pdb, tmp_path, "P60615_unk_residue.pdb", unknown_name)
+    with pytest.raises(InvariantError, match="unknown residue 'UNK'"):
+        compute_sasa(unk, mature)
+
+
+def test_installed_out_of_range_resseq_propagates_invariant_error(tmp_path):
+    pytest.importorskip("Bio")
+    from venomtriage.errors import InvariantError
+
+    # Move residue 5 (chain A, all models) to resSeq 200, far outside 1..74.
+    pdb, mature = _panel_cases()[0][1], _panel_cases()[0][2]
+
+    def out_of_range(lines):
+        return [
+            (ln[:22] + f"{200:>4}" + ln[26:])
+            if ln.startswith("ATOM") and ln[21] == "A" and int(ln[22:26]) == 5
+            else ln
+            for ln in lines
+        ]
+
+    far = _copy_lines(pdb, tmp_path, "P60615_out_of_range.pdb", out_of_range)
+    with pytest.raises(InvariantError, match="lies outside the mature chain"):
+        compute_sasa(far, mature)
 
 
 def test_installed_probe_classifies_sasa_present_with_extra():
