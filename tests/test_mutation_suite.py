@@ -31,6 +31,7 @@ from venomtriage.invariants import (
     validate_disulfides,
 )
 from venomtriage.invariants.pdb_chains import (
+    map_residues,
     parse_pdb,
     select_toxin_chain,
     verify_chain_identity,
@@ -111,6 +112,25 @@ def _mutated_fasta_copy(tmp_path, source, mutate):
     destination = tmp_path / source.name
     destination.write_text(f"{header}\n{mutate(sequence)}\n", encoding="utf-8")
     return destination
+
+
+def _atom_record(serial, res_name, chain, res_seq):
+    """Build one ATOM record at the documented fixed columns (findings
+    §2.10 builder idiom, as in tests/test_invariants_pdb_chains.py):
+    altLoc col 17 blank, resName 18-20, chainID 22, resSeq 23-26, iCode 27
+    blank; coordinates are placeholder blanks — never parsed."""
+    line = [" "] * 80
+    line[0:6] = list("ATOM  ")
+    line[6:11] = list(f"{serial:>5}")
+    line[12:16] = list("CA")
+    line[17:20] = list(f"{res_name:>3}")
+    line[21:22] = list(chain)
+    line[22:26] = list(f"{res_seq:>4}")
+    line[30:38] = list("1.000")
+    line[38:46] = list("2.000")
+    line[46:54] = list("3.000")
+    line[54:60] = list("1.00")
+    return "".join(line)[:66]
 
 
 # ---- AC-1: chain arithmetic (FR-2) -------------------------------------------
@@ -207,3 +227,43 @@ def test_ac3_disulfide_endpoint_not_cys_raises(tmp_path):
         InvariantError, match=re.escape(EXPECTED_MESSAGES["AC-3"])
     ):
         validate_disulfides(mutated, bonds)
+
+
+# ---- AC-4: structure identity, wrong PDB (FR-5) --------------------------------
+
+def test_ac4_structure_identity_wrong_pdb_raises():
+    # Swap the panel PDB for the committed permanent wrong-PDB negative
+    # (F5 class): 1YI7 is a Clostridium xylosidase whose SEQRES names MSE,
+    # so the scan breaches the unknown-SEQRES-residue guard first — the
+    # verified raise path pinned green by test_1yi7_rejection_names_the_
+    # offending_record (findings §2.8 pdb_chains.py:98, §2.9/§2.11; R-2:
+    # assert MSE, never "no chain"). Fixture is read-only (DEC-j).
+    offset = _offsets()["P60615"]
+    mature = resolve_mature(parse_fasta(P60615_FASTA), offset)
+    with pytest.raises(
+        InvariantError, match=re.escape(EXPECTED_MESSAGES["AC-4"])
+    ):
+        select_toxin_chain(YI7_PDB, mature)
+
+
+# ---- AC-5: coordinate mapping, residue beyond mature end (FR-6) ----------------
+
+def test_ac5_coordinate_mapping_out_of_range_raises(tmp_path):
+    # Append one ATOM record for chain A at resSeq 37 = len(mature) + 1 —
+    # the smallest out-of-range add; committed chain-A ATOMs are 1..36
+    # (§2.9), so the appended resSeq cannot collide (R-3). The DEC-i bridge
+    # (seqres_first = 1) lands on position 37, outside 1..36, and the range
+    # guard raises (findings §2.8 pdb_chains.py:341).
+    offset = _offsets()["P45639"]
+    mature = resolve_mature(parse_fasta(P45639_FASTA), offset)
+    pdb_copy = tmp_path / P45639_PDB.name
+    pdb_copy.write_text(
+        P45639_PDB.read_text(encoding="utf-8")
+        + _atom_record(99999, "ALA", "A", P45639_MATURE_LEN + 1)
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(
+        InvariantError, match=re.escape(EXPECTED_MESSAGES["AC-5"])
+    ):
+        map_residues(pdb_copy, mature)
