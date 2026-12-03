@@ -16,6 +16,7 @@ DEC-m scope: ``_reference_chain`` serves AC-1 and the FR-9 negative control
 
 import json
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,7 @@ from venomtriage.invariants import (
     parse_pdb_ssbonds,
     pdb_chain_for_accession,
     resolve_mature,
+    validate_composition_table,
     validate_disulfides,
 )
 from venomtriage.invariants.pdb_chains import (
@@ -267,3 +269,41 @@ def test_ac5_coordinate_mapping_out_of_range_raises(tmp_path):
         InvariantError, match=re.escape(EXPECTED_MESSAGES["AC-5"])
     ):
         map_residues(pdb_copy, mature)
+
+
+# ---- AC-6: table schema, missing required column (FR-7) ------------------------
+
+def test_ac6_table_schema_missing_column_raises():
+    # Composition rows built test-local (collections.Counter over the
+    # committed P45639 mature chain — independent of the module under test),
+    # then the required `count` key is deleted from row 0. The schema guard
+    # names the row index and the missing column (findings §2.8
+    # composition.py:82; COMPOSITION_SCHEMA columns ["residue", "count"]).
+    offset = _offsets()["P45639"]
+    mature = resolve_mature(parse_fasta(P45639_FASTA), offset)
+    rows = [
+        {"residue": residue, "count": count}
+        for residue, count in sorted(Counter(mature).items())
+    ]
+    del rows[0]["count"]
+    with pytest.raises(
+        InvariantError, match=re.escape(EXPECTED_MESSAGES["AC-6"])
+    ):
+        validate_composition_table(rows)
+
+
+# ---- FR-12: distinctness register (static, no code under test) -----------------
+
+def test_distinctness_register():
+    # "Each mutation must trigger a specific, distinct error message"
+    # (findings §1 Constraints): the seven expected substrings are pairwise
+    # distinct AND mutually non-containment, so no mutation can satisfy
+    # another's match= (AC-2 vs AC-4 edge case: one-letter FASTA-side
+    # "unknown residue 'X' at index 0" vs three-letter SEQRES-side
+    # "unknown residue 'MSE'", §2.8 message shapes).
+    seven = [EXPECTED_MESSAGES[f"AC-{number}"] for number in range(1, 8)]
+    assert len(set(seven)) == 7
+    for i, first in enumerate(seven):
+        for j, second in enumerate(seven):
+            if i != j:
+                assert first not in second, (i, j)
