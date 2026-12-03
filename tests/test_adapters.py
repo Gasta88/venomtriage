@@ -22,7 +22,13 @@ import pytest
 
 import venomtriage.adapters.sasa as sasa_module
 from venomtriage.adapters.mhci import predict_mhci
-from venomtriage.adapters.sasa import compute_sasa
+from venomtriage.adapters.sasa import (
+    SASA_SCHEMA,
+    backend_provenance,
+    compute_sasa,
+    validate_sasa_table,
+)
+from venomtriage.errors import InvariantError
 
 
 SASA_HINT_LITERAL = (
@@ -580,3 +586,68 @@ def test_installed_probe_classifies_sasa_present_with_extra():
     rows = {row["adapter"]: row for row in collect_adapters()}
     assert rows["sasa"]["status"] == "present"
     assert rows["sasa"]["detail"] == ""
+
+
+# ---- issue-25 S1: SASA table schema + provenance (C/seam) -------------------
+# Expected values are literals (the spec's columns/ranges and the pinned
+# install hint), never recomputed from the code under test.
+
+def _sasa_row(**overrides):
+    row = {"accession": "P60615", "position": 1, "residue": "I", "sasa": 43.4347}
+    row.update(overrides)
+    return row
+
+
+def test_validate_sasa_table_accepts_valid_row_and_empty_list():
+    validate_sasa_table([_sasa_row()])
+    validate_sasa_table([_sasa_row(sasa=0.0)])  # 0.0 is a valid SASA
+    validate_sasa_table([])  # empty table is valid trivially
+
+
+def test_validate_sasa_table_rejects_missing_column():
+    row = _sasa_row()
+    del row["sasa"]
+    with pytest.raises(InvariantError, match="SASA table row 0 missing required column 'sasa'"):
+        validate_sasa_table([row])
+
+
+def test_validate_sasa_table_rejects_wrong_types():
+    with pytest.raises(InvariantError, match="column 'position' has wrong type str"):
+        validate_sasa_table([_sasa_row(position="1")])
+    with pytest.raises(InvariantError, match="column 'sasa' has wrong type int"):
+        validate_sasa_table([_sasa_row(sasa=43)])
+
+
+def test_validate_sasa_table_rejects_nonstandard_residue_and_negative_sasa():
+    with pytest.raises(InvariantError, match="column 'residue'"):
+        validate_sasa_table([_sasa_row(residue="X")])
+    with pytest.raises(InvariantError, match="column 'sasa'"):
+        validate_sasa_table([_sasa_row(sasa=-0.0001)])
+
+
+def test_validate_sasa_table_rejects_position_below_one():
+    with pytest.raises(InvariantError, match="column 'position'"):
+        validate_sasa_table([_sasa_row(position=0)])
+
+
+def test_sasa_schema_declares_the_four_columns_in_order():
+    assert SASA_SCHEMA["columns"] == ["accession", "position", "residue", "sasa"]
+
+
+def test_backend_provenance_without_extra_raises_pinned_hint(monkeypatch):
+    _forbid_bio(monkeypatch)
+    with pytest.raises(ModuleNotFoundError) as excinfo:
+        backend_provenance()
+    assert str(excinfo.value) == SASA_HINT_LITERAL
+
+
+def test_backend_provenance_installed_reports_version_and_params():
+    bio = pytest.importorskip("Bio")
+    provenance = backend_provenance()
+    assert provenance == {
+        "name": "biopython",
+        "version": bio.__version__,
+        "algorithm": "ShrakeRupley",
+        "probe_radius": 1.4,
+        "n_points": 100,
+    }
