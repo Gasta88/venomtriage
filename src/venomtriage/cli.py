@@ -22,6 +22,7 @@ from pathlib import Path
 
 from venomtriage import __version__
 from venomtriage.pipeline import validate_panel
+from venomtriage.report import build_report, write_report
 
 
 def _build_parser():
@@ -42,8 +43,8 @@ def _build_parser():
 
     run = subparsers.add_parser(
         "run",
-        help="validate the panel, then generate the report (stubbed "
-             "until the report slice)",
+        help="validate the panel, then write the deterministic report "
+             "(report.md, report.json, tables/*.csv) under --out",
     )
     run.add_argument("--panel", required=True)
     run.add_argument("--out", required=True)
@@ -83,18 +84,23 @@ def _cmd_validate(panel):
 
 
 def _cmd_run(panel, out):
-    """Validate, then the stub-report notice (FR-5, D-3).
+    """Validate, then write the deterministic report (issue-7 FR-1/FR-6).
 
-    `--out` is declarative in this slice: the stub names the directory,
-    writes no files and creates no directories — the report-generation
-    slice owns that contract. A validate failure never reaches the stub.
+    The validate gate is unchanged from issue-5; on pass the report
+    slice owns the `--out` contract (DEC-l rule 4 handoff):
+    `build_report` → `write_report` creates ``DIR/`` + ``DIR/tables/``
+    and writes the artifacts. A validate failure writes and creates
+    nothing. `--offline` stays an accepted no-op — run is offline by
+    construction.
     """
     rc = _cmd_validate(panel)
     if rc != 0:
-        print("run: FAILED — validate errors; report stub not reached")
+        print("run: FAILED — validate errors; no report written")
         return rc
-    print(f"run: report generation is stubbed — no files written to {out} "
-          "(report is a separate slice)")
+    data = build_report(panel, Path.cwd())
+    write_report(data, Path(out))
+    print(f"run: wrote report — {out}/report.md, {out}/report.json, "
+          f"{out}/tables/*.csv")
     return 0
 
 

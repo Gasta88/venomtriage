@@ -1,10 +1,13 @@
-"""Seam R — `venomtriage run` at the CLI process boundary (issue-5 S5).
+"""Seam R — `venomtriage run` at the CLI process boundary (issue-5 S5,
+issue-7 S2 supersession).
 
-AC-2: `run --offline --panel … --out …` executes the validate pipeline,
-then prints a stub-report notice. D-3: `--out` is **declarative** in this
-slice — run writes and creates NOTHING (the report slice owns that
-contract), so the out dir must still not exist afterwards (R-3 guard).
-Subprocess + PYTHONPATH idiom per findings.md §2.9.
+`run --offline --panel … --out …` executes the validate pipeline, then
+writes the deterministic report artifacts. Issue-5 pinned `--out` as
+declarative ("writes nothing"); DEC-l rule (4) transferred that contract
+to the report slice, so the stub pins were deliberately replaced by
+artifact pins (issue-7 C-1 / R-1). The fail branch keeps its "no files,
+no dirs on validate error" guarantee (FR-6). Subprocess + PYTHONPATH
+idiom per findings.md §2.9.
 """
 
 import os
@@ -50,30 +53,41 @@ def _broken_panel(tmp_path):
     return panel
 
 
-# ---- AC-2 pass branch: validate block + stub line, zero side effects ----------
+# ---- AC-1/AC-2 pass branch: validate block + artifact writes -------------------
+# Deliberate supersession of the issue-5 stub pins (DEC-l rule 4): this slice
+# owns the `--out` write contract — the run now writes the report artifacts.
 
-def test_run_committed_panel_exits_zero_and_stubs_report(tmp_path):
+def test_run_committed_panel_exits_zero_and_writes_report(tmp_path):
     out = tmp_path / "out"
     result = _cli("run", "--offline", "--panel", PANEL, "--out", str(out))
     assert result.returncode == 0, result.stdout + result.stderr
     assert "validate: PASS — 4 accessions × 3 families" in result.stdout
-    assert "report generation is stubbed" in result.stdout
-    assert str(out) in result.stdout
-    # D-3 / R-3: run creates nothing — the out dir must not exist.
-    assert not out.exists()
+    assert "stubbed" not in result.stdout
+    assert (
+        f"run: wrote report — {out}/report.md, {out}/report.json, "
+        f"{out}/tables/*.csv"
+    ) in result.stdout
+    assert (out / "report.json").is_file()
+    assert (out / "report.md").is_file()
+    tables = sorted(p.name for p in (out / "tables").iterdir())
+    assert tables == [
+        "adapters.csv",
+        "chains.csv",
+        "composition.csv",
+        "disulfides.csv",
+    ]
 
 
-# ---- AC-2 fail branch: stub line absent, validate gate enforced ---------------
+# ---- AC-2 fail branch: report line absent, validate gate enforced --------------
 
-def test_run_broken_panel_exits_one_without_stub_line(tmp_path):
+def test_run_broken_panel_exits_one_without_report(tmp_path):
     panel = _broken_panel(tmp_path)
     out = tmp_path / "out"
     result = _cli("run", "--offline", "--panel", str(panel), "--out", str(out))
     assert result.returncode == 1, result.stdout + result.stderr
     assert "validate: ERROR — P01391: composition: unknown residue" \
         in result.stdout
-    assert "run: FAILED — validate errors; report stub not reached" \
-        in result.stdout
+    assert "run: FAILED — validate errors; no report written" in result.stdout
     assert "stubbed" not in result.stdout
     assert not out.exists()
 
