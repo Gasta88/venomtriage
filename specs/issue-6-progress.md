@@ -52,7 +52,8 @@ Environment note (Risk R-5): this session's sandbox **has** `python3` 3.11.2 + p
       Evidence: `python -m pytest tests/test_mutation_suite.py -v` → **5 passed in 0.10s** (`test_ac3_disulfide_endpoint_not_cys_raises` PASSED asserting `disulfide position 19 is 'S', not Cys`; bonds resolved via `pdb_chain_for_accession`+`parse_pdb_ssbonds` per DEC-m/DEC-g — `_reference_chain` absent from the test; precondition asserts committed SSBOND covers {2,19}).
 - [x] S4: AC-4 structure identity (1YI7 → MSE breach) + AC-5 coordinate mapping (appended ATOM resSeq 37). Verify: suite → 7 passed.
       Evidence: `python -m pytest tests/test_mutation_suite.py -v` → **7 passed in 0.13s** (`test_ac4_structure_identity_wrong_pdb_raises` PASSED asserting `SEQRES record names unknown residue 'MSE'` — R-2 raise path honored, not "no chain"; `test_ac5_coordinate_mapping_out_of_range_raises` PASSED asserting `lies outside the mature chain: position 37 is not in 1..36` via fixed-column ATOM append to the tmp copy — R-3 primary route, no resSeq collision).
-- [ ] S5: AC-6 table schema (drop `count` row 0) + FR-12 distinctness register. Verify: suite → 9 passed.
+- [x] S5: AC-6 table schema (drop `count` row 0) + FR-12 distinctness register. Verify: suite → 9 passed.
+      Evidence: `python -m pytest tests/test_mutation_suite.py -v` → **9 passed in 0.10s** (`test_ac6_table_schema_missing_column_raises` PASSED asserting `composition table row 0 missing required column 'count'` from test-local Counter rows; `test_distinctness_register` PASSED — seven AC substrings pairwise distinct and mutually non-containing, static, no code under test).
 - [ ] S6: AC-8 adapter pins in `tests/test_adapters.py` — 2 exact-hint-text raises + 2 AST import-graph scans; existing 2 tests untouched. Verify: `pytest tests/test_adapters.py -v` → 6 passed.
 - [ ] S7: AC-9 `test_make_ci_green` gate pin + README (Layout-tree line + "Mutation suite" paragraph). Verify: `make ci` fully green.
 
