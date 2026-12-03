@@ -49,8 +49,15 @@ out/
     ├── composition.csv
     ├── disulfides.csv
     ├── chains.csv
-    └── adapters.csv
+    ├── adapters.csv
+    └── sasa.csv        # only when the [structure] extra is installed
 ```
+
+Six artifacts are always written. With `pip install venomtriage[structure]`
+the run also writes `tables/sasa.csv` and a `## SASA` section in `report.md`
+and a `sasa` object in `report.json`, carrying the Biopython version,
+the Shrake–Rupley parameters, and each PDB input's SHA256. Without the extra,
+`sasa` is reported as `missing` with the install hint.
 
 If any check fails, `run` exits 1 and writes nothing. Validation notes
 (for example, unresolved PDB positions) are printed as `NOTE` lines and
@@ -61,7 +68,7 @@ never fail the run.
 | command | what it does |
 |---------|--------------|
 | `venomtriage validate --panel PATH` | Run composition, disulfide, and PDB-chain checks over every panel row. Collects all errors in one pass. |
-| `venomtriage run --offline --panel PATH --out DIR` | Validate, then write the six report artifacts under `DIR`. `--offline` is accepted; `run` never touches the network. |
+| `venomtriage run --offline --panel PATH --out DIR` | Validate, then write the report artifacts under `DIR`: six artifacts, plus `tables/sasa.csv` when `[structure]` is installed. `--offline` is accepted; `run` never touches the network. |
 | `venomtriage fetch --panel PATH` | Stub. Prints a message and does no network I/O (real fetch lands in Phase 2+). |
 | `venomtriage --version` | Print the version. |
 
