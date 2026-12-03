@@ -25,7 +25,10 @@ from venomtriage.invariants import (
     check_composition,
     composition,
     parse_fasta,
+    parse_pdb_ssbonds,
+    pdb_chain_for_accession,
     resolve_mature,
+    validate_disulfides,
 )
 from venomtriage.invariants.pdb_chains import (
     parse_pdb,
@@ -177,3 +180,30 @@ def test_ac7_totals_reconcile_raises():
         InvariantError, match=re.escape(EXPECTED_MESSAGES["AC-7"])
     ):
         check_composition(counts, P45639_MATURE_LEN)
+
+
+# ---- AC-3: disulfide endpoint Cys -> Ser (FR-4) --------------------------------
+
+def test_ac3_disulfide_endpoint_not_cys_raises(tmp_path):
+    # Change the bonded Cys at mature position 19 of a P45639 FASTA copy to
+    # Ser — position 19 is bonded per the committed SSBOND (2, 19) (§2.9),
+    # and the endpoint-not-Cys row of the DEC-f decision table raises
+    # unconditionally (findings §2.8 disulfides.py:132). Per DEC-m/DEC-g the
+    # bonds come from pdb_chain_for_accession + parse_pdb_ssbonds;
+    # _reference_chain is deliberately NOT used here.
+    offset = _offsets()["P45639"]
+    original = resolve_mature(parse_fasta(P45639_FASTA), offset)
+    assert original[18] == "C"  # §2.9: Cys at 1-based {2,5,16,19,20,28,33,35}
+    mutated_file = _mutated_fasta_copy(
+        tmp_path, P45639_FASTA, lambda seq: seq[:18] + "S" + seq[19:]
+    )
+    mutated = resolve_mature(parse_fasta(mutated_file), offset)
+    chain = pdb_chain_for_accession(P45639_PDB, "P45639")
+    bonds = parse_pdb_ssbonds(P45639_PDB, chain)
+    assert any(
+        {bond.left.position, bond.right.position} == {2, 19} for bond in bonds
+    ), "committed SSBOND (2, 19) (§2.9) must cover the mutated position"
+    with pytest.raises(
+        InvariantError, match=re.escape(EXPECTED_MESSAGES["AC-3"])
+    ):
+        validate_disulfides(mutated, bonds)
