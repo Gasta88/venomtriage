@@ -45,11 +45,31 @@ def _env_with_src():
     return env
 
 
-def _cli(*args, cwd=REPO_ROOT):
+def _cli(*args, cwd=REPO_ROOT, env=None):
     return subprocess.run(
         [sys.executable, "-m", "venomtriage.cli", *args],
-        capture_output=True, text=True, env=_env_with_src(), cwd=str(cwd),
+        capture_output=True, text=True,
+        env=env if env is not None else _env_with_src(), cwd=str(cwd),
     )
+
+
+def _no_extra_env(tmp_path):
+    """Env where the [structure] extra is absent, whatever is installed.
+
+    issue-25 AC-6: a shadow ``Bio`` package is prepended to PYTHONPATH and
+    raises ``ModuleNotFoundError`` on import, so the CLI's adapter probe
+    classifies ``sasa`` missing (six artifacts). The real Biopython, when
+    installed, is shadowed and never reached.
+    """
+    shadow = tmp_path / "no_extra_shadow" / "Bio"
+    shadow.mkdir(parents=True)
+    (shadow / "__init__.py").write_text(
+        "raise ModuleNotFoundError(\"No module named 'Bio'\", name='Bio')\n",
+        encoding="utf-8",
+    )
+    env = _env_with_src()
+    env["PYTHONPATH"] = str(shadow.parent) + os.pathsep + env["PYTHONPATH"]
+    return env
 
 
 def _artifact_map(out_dir):
@@ -84,7 +104,10 @@ def _expected_input_hashes():
 
 def test_run_writes_exactly_six_artifacts(tmp_path):
     out = tmp_path / "out"
-    result = _cli("run", "--offline", "--panel", PANEL, "--out", str(out))
+    result = _cli(
+        "run", "--offline", "--panel", PANEL, "--out", str(out),
+        env=_no_extra_env(tmp_path),
+    )
     assert result.returncode == 0, result.stdout + result.stderr
     assert sorted(_artifact_map(out)) == SIX_ARTIFACTS
     assert (
@@ -98,8 +121,9 @@ def test_run_writes_exactly_six_artifacts(tmp_path):
 def test_rerun_into_second_dir_is_byte_identical(tmp_path):
     out = tmp_path / "out"
     out2 = tmp_path / "out2"
-    first = _cli("run", "--offline", "--panel", PANEL, "--out", str(out))
-    second = _cli("run", "--offline", "--panel", PANEL, "--out", str(out2))
+    env = _no_extra_env(tmp_path)
+    first = _cli("run", "--offline", "--panel", PANEL, "--out", str(out), env=env)
+    second = _cli("run", "--offline", "--panel", PANEL, "--out", str(out2), env=env)
     assert first.returncode == 0, first.stdout + first.stderr
     assert second.returncode == 0, second.stdout + second.stderr
     files_a = _artifact_map(out)

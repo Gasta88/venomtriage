@@ -166,9 +166,11 @@ def test_collect_adapters_rows_shape():
 
 # ---- write_report (FR-1 first pair, FR-5 byte rules, C-11) -------------------
 
-def test_write_report_emits_six_artifacts(data, tmp_path):
+def test_write_report_emits_six_artifacts(missing_data, tmp_path):
+    # issue-25 AC-6: the six-artifact set is the MISSING-extra contract;
+    # forced missing via the `missing_data` fixture (env-independent).
     out = tmp_path / "out"
-    written = write_report(data, out)
+    written = write_report(missing_data, out)
     assert sorted(p.relative_to(out).as_posix() for p in written) == [
         "report.json",
         "report.md",
@@ -332,7 +334,11 @@ SASA_HINT = (
 )
 
 
-def test_collect_adapters_missing_with_exact_hint_strings():
+def test_collect_adapters_missing_with_exact_hint_strings(monkeypatch):
+    # issue-25 AC-6: forced missing so the pin holds whether or not the
+    # [structure] extra is installed (env-independent, like the other
+    # missing-mode pins in this file).
+    _force_no_extra(monkeypatch)
     rows = collect_adapters()
     assert rows == [
         {"adapter": "mhci", "status": "missing", "detail": MHCI_HINT},
@@ -377,8 +383,8 @@ def test_chains_csv(data, tmp_path):
         assert csv_row[5] == ";".join(str(p) for p in json_row["unresolved"])
 
 
-def test_adapters_csv(data, tmp_path):
-    write_report(data, tmp_path / "out")
+def test_adapters_csv(missing_data, tmp_path):
+    write_report(missing_data, tmp_path / "out")
     rows = _read_csv(tmp_path / "out" / "tables" / "adapters.csv")
     assert rows[0] == ["adapter", "status", "detail"]
     assert [r[0] for r in rows[1:]] == ["mhci", "sasa"]
@@ -455,9 +461,9 @@ def test_report_md_totals_block(report_md):
     assert f"- unresolved_positions: {derived}" in report_md
 
 
-def test_report_md_adapters_block_lists_both_adapters(report_md):
-    assert "| adapter | status | detail |" in report_md
-    assert MHCI_HINT in report_md and SASA_HINT in report_md
+def test_report_md_adapters_block_lists_both_adapters(missing_report_md):
+    assert "| adapter | status | detail |" in missing_report_md
+    assert MHCI_HINT in missing_report_md and SASA_HINT in missing_report_md
 
 
 def test_report_md_adapters_disclaimer_is_status_conditional(monkeypatch, tmp_path):
@@ -628,6 +634,12 @@ def _force_no_extra(monkeypatch):
 def missing_data(monkeypatch):
     _force_no_extra(monkeypatch)
     return build_report(PANEL, REPO_ROOT)
+
+
+@pytest.fixture
+def missing_report_md(missing_data, tmp_path):
+    write_report(missing_data, tmp_path / "out")
+    return (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
 
 
 def test_missing_sasa_section_is_exact(missing_data):
