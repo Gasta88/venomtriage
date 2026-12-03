@@ -1,0 +1,36 @@
+# Limits of this tool
+
+**venomtriage is not a predictor, not a validated model, and makes no
+clinical claims.** Every report artifact (`report.md`, `report.json`,
+`tables/*.csv`) links back to this file from its provenance header, so
+the limits travel with the output.
+
+## What this tool is **not**
+
+- **Not a predictor.** It computes deterministic invariant checks over
+  the exact committed input bytes (SHA256-pinned fixtures). It predicts
+  no property of any peptide — no developability score, no stability,
+  no activity, no SASA, no MHC binding. Where a value cannot be
+  computed, the report says so explicitly (`tables/adapters.csv` labels
+  every unimplemented adapter `missing`); no adapter-derived number
+  appears anywhere in a report, and absence is never implied by a blank
+  cell.
+- **Not a validated model.** There is no benchmark, no validation
+  dataset, and no accuracy claim. The invariant checks are mechanical
+  data-consistency rules (composition sums, disulfide frameworks,
+  chain identity), not trained or tuned estimators.
+- **Not clinical.** The tool makes no clinical claims and contains no
+  clinical language. It must **not** be used for clinical
+  decision-making, dosing, diagnosis, or therapeutic assessment of any
+  kind.
+
+## What this tool **is**
+
+Offline, fixture-driven triage of venom peptide sequences (Phase 1):
+it parses committed UniProt FASTA / panel TSV and RCSB PDB fixtures,
+resolves mature chains via the manifest's committed
+`pdb_to_unp_offset` annotations, and verifies composition, disulfide,
+and chain-identity invariants. Output is deterministic — identical
+checkout plus identical invocation ⇒ byte-identical artifacts (no
+timestamps, no paths, sorted keys, LF endings). Network fetch and real
+structure/MHC adapters are out of scope for Phase 1.
