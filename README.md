@@ -108,6 +108,7 @@ tests/
   test_cli_validate.py    # seam R: `venomtriage validate` (issue-5)
   test_cli_run.py         # seam R: `venomtriage run` stub semantics (issue-5)
   test_cli_fetch.py       # seam R: `venomtriage fetch` + regression pins (issue-5)
+  test_mutation_suite.py  # seam V: fixture-mutation suite (issue-6)
 ```
 
 ## Panel (`data/fixtures/panel.tsv`)
@@ -377,6 +378,30 @@ for the α-bungarotoxin mature chain (AC-3); **2QC1** is the AChR complex whose
 toxin chain `A` is in fact the **P60616** isoform (single `A31V` vs P60615), so
 selection resolves to `A` against `P60616.fasta` and the P60615 pairing raises
 — proving identity is never assumed from an entry title (DEC-k, AC-4).
+
+### Mutation suite (issue-6)
+
+`tests/test_mutation_suite.py` (seam V) corrupts one committed fixture per
+invariant — seven mutations, each asserting the specific `InvariantError`
+its guard raises. Every test copies fixture bytes into pytest's `tmp_path`
+and mutates **only the copy**; committed fixtures are never modified (DEC-a,
+proved by `tests/test_fixtures.py` staying green). A negative control runs
+the same helper path on the unmutated pair, so the suite fails on corruption,
+not on a broken harness.
+
+| mutation | single corruption | guard | expected error (substring) |
+|----------|-------------------|-------|----------------------------|
+| chain arithmetic | P60615 FASTA −1 residue | `verify_chain_identity` | `chain identity mismatch: pdb len 74 vs mature len 73` |
+| composition | P45639 position 1 → `X` | `composition` | `unknown residue 'X' at index 0` |
+| disulfide | P45639 mature Cys19 → `S` | `validate_disulfides` | `disulfide position 19 is 'S', not Cys` |
+| structure identity | wrong PDB (`1YI7.pdb`) | `select_toxin_chain` | `SEQRES record names unknown residue 'MSE'` |
+| coordinate mapping | appended ATOM resSeq 37 | `map_residues` | `lies outside the mature chain: position 37 is not in 1..36` |
+| table schema | `count` key dropped, row 0 | `validate_composition_table` | `composition table row 0 missing required column 'count'` |
+| totals reconcile | one count +1 | `check_composition` | `composition sum 37 != mature length 36` |
+
+The seven expected substrings are pairwise distinct (register test in the
+same file), satisfying "each mutation must trigger a specific, distinct
+error message".
 
 ## Adapters
 

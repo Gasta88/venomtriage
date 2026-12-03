@@ -16,6 +16,8 @@ DEC-m scope: ``_reference_chain`` serves AC-1 and the FR-9 negative control
 
 import json
 import re
+import subprocess
+import sys
 from collections import Counter
 from pathlib import Path
 
@@ -307,3 +309,25 @@ def test_distinctness_register():
         for j, second in enumerate(seven):
             if i != j:
                 assert first not in second, (i, j)
+
+
+# ---- AC-9: `make ci` gate pin (FR-11, seam T) ----------------------------------
+
+def test_make_ci_green():
+    # Seam T: the gate CI runs (`make ci` = pytest tests/ + compileall lint).
+    # compileall is executed directly; the pytest half of the real gate is
+    # this very run, so only *collection* of the two issue-6 suites is
+    # asserted here (findings §2.10 idiom — self-run excluded, no recursion).
+    compile_all = subprocess.run(
+        [sys.executable, "-m", "compileall", "-q", "src", "tests"],
+        cwd=REPO_ROOT, capture_output=True, text=True,
+    )
+    assert compile_all.returncode == 0, compile_all.stderr
+    collected = subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "-q",
+         "tests/test_mutation_suite.py", "tests/test_adapters.py"],
+        cwd=REPO_ROOT, capture_output=True, text=True,
+    )
+    assert collected.returncode == 0, collected.stdout + collected.stderr
+    # testpaths = ["tests"] auto-collects the new suite — no Makefile change.
+    assert "tests/test_mutation_suite.py" in collected.stdout
