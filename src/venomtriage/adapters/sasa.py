@@ -152,9 +152,15 @@ def compute_sasa(pdb_path=None, mature_seq=None, *, probe_radius=1.4, n_points=1
     structure = parser.get_structure("venomtriage", str(pdb_path))
     model = structure[0]  # first model: deterministic for the NMR fixtures
 
+    numbering = residue_map.numbering
+
     # No ATOM residues for the selected chain: reported, not raised (DEC-f).
     if chain not in model or next(model[chain].get_atoms(), None) is None:
-        return SasaResult(chain, (), tuple(residue_map.unresolved))
+        return SasaResult(
+            chain,
+            (),
+            tuple(sorted(set(residue_map.unresolved) | set(numbering.values()))),
+        )
 
     # Chain-scoped pass (D-2): the chain is the unit of identity. Crystallographic
     # HETATM/water atoms in the chain stay as occluders, as deposited.
@@ -162,7 +168,6 @@ def compute_sasa(pdb_path=None, mature_seq=None, *, probe_radius=1.4, n_points=1
         model[chain], level="R"
     )
 
-    numbering = residue_map.numbering
     by_position = {}
     for residue in model[chain].get_residues():
         # Standard residues only (mirrors map_residues' ATOM-only parse); a

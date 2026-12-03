@@ -329,6 +329,30 @@ def test_installed_model0_gap_is_unresolved_not_raised(tmp_path):
     assert 5 not in {r.position for r in result.residues}
 
 
+def test_installed_model0_chain_absent_reports_all_numbering_unresolved(tmp_path):
+    pytest.importorskip("Bio")
+    # Drop every chain A ATOM line from model 0 only; later models keep it, so
+    # map_residues still numbers every position while model 0 has no chain A.
+    pdb, mature = _panel_cases()[0][1], _panel_cases()[0][2]
+
+    def drop_chain_a_from_model0(lines):
+        out, in_model0 = [], True
+        for ln in lines:
+            if ln.startswith("ENDMDL"):
+                in_model0 = False
+            if in_model0 and ln.startswith("ATOM") and ln[21] == "A":
+                continue
+            out.append(ln)
+        return out
+
+    mutated = _copy_lines(
+        pdb, tmp_path, "P60615_model0_no_chain_a.pdb", drop_chain_a_from_model0
+    )
+    result = compute_sasa(mutated, mature)
+    assert result.residues == ()
+    assert result.unresolved == tuple(range(1, len(mature) + 1))
+
+
 def test_installed_numbering_shift_cannot_leak_raw_resseq(tmp_path):
     pytest.importorskip("Bio")
     # Shift SEQRES serNum and ATOM resSeq by +21 in a tmp copy: positions must
