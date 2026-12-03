@@ -678,3 +678,23 @@ def test_sasa_never_enters_reconciliation_or_totals(missing_data):
     assert missing_data["totals"]["mature_length_sum"] == 247
     assert missing_data["totals"]["cys_count_sum"] == 38
     assert missing_data["totals"]["intrachain_bonds"] == 19
+
+
+def test_numpy_missing_under_biopython_classifies_sasa_missing(monkeypatch, tmp_path):
+    # Test Strategy edge case: Biopython importable but NumPy absent ⇒ the
+    # probe and the report classify sasa missing; six artifacts still written.
+    real_import = importlib.import_module
+
+    def fake_import(name, package=None):
+        if name == "Bio" or name.startswith("Bio."):
+            raise ModuleNotFoundError("No module named 'numpy'", name="numpy")
+        return real_import(name, package)
+
+    monkeypatch.setattr(importlib, "import_module", fake_import)
+    data = build_report(PANEL, REPO_ROOT)
+    assert data["sasa"]["status"] == "missing"
+    assert data["sasa"]["hint"] == SASA_HINT
+    out = tmp_path / "out"
+    written = write_report(data, out)
+    assert len(written) == 6
+    assert not (out / "tables" / "sasa.csv").exists()

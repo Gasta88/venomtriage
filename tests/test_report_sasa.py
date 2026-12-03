@@ -25,7 +25,7 @@ Bio = pytest.importorskip("Bio")
 
 from venomtriage.errors import InvariantError  # noqa: E402
 from venomtriage.invariants.composition import resolve_mature  # noqa: E402
-from venomtriage.invariants.parsers import parse_fasta  # noqa: E402
+from venomtriage.invariants.parsers import parse_fasta, parse_uniprot_tsv  # noqa: E402
 from venomtriage.report import build_report, write_report  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -324,3 +324,31 @@ def test_two_api_writes_are_byte_identical_including_sasa_csv(data, tmp_path):
     write_report(data, tmp_path / "a")
     write_report(data, tmp_path / "b")
     assert _artifact_map(tmp_path / "a") == _artifact_map(tmp_path / "b")
+
+
+def test_report_rows_are_the_upstream_compute_sasa_residues(data):
+    # Wiring (not re-derivation): every report row is the residue that the
+    # unchanged compute_sasa returns for the same committed PDB + mature chain.
+    from venomtriage.adapters.sasa import compute_sasa
+
+    for accession in PANEL_ORDER:
+        row = next(r for r in PANEL_ROWS if r["accession"] == accession)
+        mature = resolve_mature(
+            parse_fasta(REPO_ROOT / row["fasta_path"]),
+            _offsets()[accession],
+        )
+        upstream = compute_sasa(REPO_ROOT / row["pdb_path"], mature)
+        expected = [
+            {"accession": accession, "position": r.position, "residue": r.residue, "sasa": r.sasa}
+            for r in upstream.residues
+        ]
+        got = [r for r in data["sasa"]["rows"] if r["accession"] == accession]
+        assert got == expected, accession
+
+
+def _offsets():
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    return {e["accession"]: e["pdb"]["pdb_to_unp_offset"] for e in manifest["fixtures"]}
+
+
+PANEL_ROWS = parse_uniprot_tsv(PANEL)
