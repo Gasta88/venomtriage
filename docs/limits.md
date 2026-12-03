@@ -10,7 +10,8 @@ the limits travel with the output.
 - **Not a predictor.** It computes deterministic invariant checks over
   the exact committed input bytes (SHA256-pinned fixtures). It predicts
   no property of any peptide — no developability score, no stability,
-  no activity, no SASA, no MHC binding. Where a value cannot be
+  no activity, no MHC binding. The optional `[structure]` adapter computes
+  SASA, but no SASA value is reported. Where a value cannot be
   computed, the report says so explicitly (`tables/adapters.csv` labels
   every unimplemented adapter `missing`); no adapter-derived number
   appears anywhere in a report, and absence is never implied by a blank
@@ -32,5 +33,7 @@ resolves mature chains via the manifest's committed
 `pdb_to_unp_offset` annotations, and verifies composition, disulfide,
 and chain-identity invariants. Output is deterministic — identical
 checkout plus identical invocation ⇒ byte-identical artifacts (no
-timestamps, no paths, sorted keys, LF endings). Network fetch and real
-structure/MHC adapters are out of scope for Phase 1.
+timestamps, no paths, sorted keys, LF endings). Network fetch is out of
+scope for Phase 1. Structure/MHC backends are optional extras (SASA behind
+`[structure]`); when present, no adapter-derived value is rendered in a
+report yet.

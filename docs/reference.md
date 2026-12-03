@@ -299,8 +299,9 @@ Establishes that a PDB chain **is** the mature chain by sequence match — never
 assumed from a chain letter, a PDB ID, or a `DBREF` annotation — and bridges
 resolved `ATOM` residues to 1-based mature positions, reporting the gaps.
 Stdlib-only fixed-column parsing of `SEQRES`/`ATOM`/`DBREF`; no network, no
-Biopython, no coordinate/geometry interpretation (SASA and structure metrics
-are out of scope).
+Biopython, no coordinate/geometry interpretation in this module. Structure
+metrics such as SASA are provided only by optional adapters (see
+[§Adapters](#adapters)).
 
 ```python
 from venomtriage.invariants.parsers import parse_fasta
