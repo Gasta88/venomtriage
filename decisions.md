@@ -274,3 +274,89 @@ Evidence table:
 Follow-up (offline-safe, FR-8): **no-go** → Won't Do closure note at `specs/issue-26-wontdo.md` (rationale, reopen conditions R1–R4). Tracker closure of #26 as Won't Do: NEEDS VERIFICATION (human handoff). Confirming #25 closed: NEEDS VERIFICATION (human handoff). No follow-up implementation issue is filed on a no-go. Re-ruling checklist = R1–R4 above.
 
 Scope: Decision-only. Binding rulings cited, not re-derived: 2026-12-01 CI lint gate (`compileall`, stdlib-only); 2026-12-01 packaging (`setuptools.build_meta`, `pythonpath`); 2026-12-01 fixture provenance (SHA256 over committed bytes); 2026-12-03 SASA adapter (optional extra, `importlib` lazy import, AST pin); 2026-12-03 SASA report contract (`structure-extra` non-required job shape). Files this ruling binds: `decisions.md`; `specs/issue-26-*` (git-ignored working state, not committed); `src/venomtriage/adapters/mhci.py` (unchanged); `pyproject.toml` (unchanged); `docs/limits.md` (unchanged); `docs/reference.md` (unchanged — the §Adapters "`[mhci]` extra is still undefined" note remains true on a no-go); `.github/workflows/ci.yml` (unchanged). DoD-12 (coverage ≥ 80%) — N/A: no executable file changes (Markdown only). `make ci` run as a regression gate only.
+
+---
+
+## 2026-12-03 — MHC-I (`mhcflurry`) spike, issue 26, pass 2: offline pin verified; no-go unchanged
+
+Issue: 26
+Supersedes in part: the "Offline pinning" paragraph and blocker (2) of the earlier block `## 2026-12-03 — MHC-I (`mhcflurry`) adapter feasibility spike: no-go (for now)`. That block is not edited (FR-9); this dated entry is the amendment.
+Status: **no-go** (unchanged). Blocker (2), the pin/checksum, is now resolved. Blockers (1) weight licence, (3) executed determinism and (4) unchanged `docs/limits.md` still stand.
+Decision: AC-3 / FR-3 / DoD-4 is satisfied with a verified offline pin: `mhcflurry==2.5.35` with weight bundle `models_class1_presentation` release 2.3.0, every extracted file SHA256-listed below, and verify-before-use by `sha256sum -c` (no network needed). The ruling stays **no-go** because the weight licence is still unknown (reopen R1), two-run CPU equality is still not executed (R3), and `docs/limits.md` is still unchanged (R4). `src/venomtriage/adapters/mhci.py`, `pyproject.toml`, `docs/limits.md`, `docs/reference.md` and `.github/workflows/ci.yml` remain unchanged. Forced next step is unchanged (FR-8): Won't Do closure note at `specs/issue-26-wontdo.md`, with the tracker closure marked `NEEDS VERIFICATION` (human handoff).
+Rationale: (a) The extdocs pin `2.5.34` does not resolve: `pip index versions mhcflurry` (2026-12-03) lists `2.5.35` as the latest release, and `2.5.34` is absent. Its replacement is `2.5.35`, whose PyPI JSON (`https://pypi.org/pypi/mhcflurry/2.5.35/json`) gives the wheel and sdist digests below. (b) The `2.5.35` wheel bundles `mhcflurry/downloads.yml` with `current-release: 2.3.0`, and lists `models_class1_presentation` in release 2.3.0 with `sha256: 768e3608…614db` and `size: 160356140`. The release-2.3.0 tarball was downloaded from the GitHub release URL and matched that SHA256 and size exactly. The GitHub release-asset digest and the release's `SHA256SUMS` asset give the same value, so four sources agree. (c) Verify-before-use was executed on the extracted tree: `sha256sum -c` passes 44/44; a one-byte mutation of `models/weights.csv` in a scratch copy makes it fail with `FAILED` and rc=1. Passing this check does not make the ruling a go, because the weight licence is still unstated.
+Alternatives considered: (A) keep the `2.5.34` pin (rejected: absent from the index); (B) pin `2.5.31` (rejected: `2.5.35` is the newest index release and the one whose bundled catalogue names weights 2.3.0; `2.5.31` was not checked); (C) flip to conditional-go on pinning alone (rejected: R1, R3 and R4 still block, and FR-2 forbids assuming an unknown weight licence is permissive); (D) run `mhcflurry downloads info models_class1_presentation --verify` after installing `mhcflurry` (deferred: it would install the heavy torch runtime into the environment; `sha256sum` checks the same bytes against the same catalogue digests, and the native command is recorded as a follow-up).
+Licence (code, re-verified this pass): `mhcflurry` 2.5.35 wheel METADATA `License-Expression: Apache-2.0`, with `licenses/LICENSE` = Apache License 2.0; GitHub API repository licence `Apache-2.0` (`https://github.com/openvax/mhcflurry/blob/master/LICENSE`), retrieved 2026-12-03. Permissive; not a blocker.
+Licence (model weights, re-checked this pass): no terms found in the 2.3.0 release body, `downloads.yml`, the 2.5.35 wheel, the 44 bundle files (no licence, notice or readme file), or the repository tree (only `LICENSE`, which covers code). Status: **UNKNOWN, NEEDS VERIFICATION** (reopen R1). Treated as restrictive, not permissive (FR-2).
+Offline pinning (verified this pass; NOT committed, all downloads kept under `/tmp/opencode/dl`):
+- `mhcflurry` release: **2.5.35**. Wheel `mhcflurry-2.5.35-py3-none-any.whl`, 594681 bytes, SHA256 `9e0d828f509e126bc90284941be9aea10c2fe91bbef44fda30551e33896364af`. Sdist `mhcflurry-2.5.35.tar.gz`, 883264 bytes, SHA256 `86f275fd092ab968448be936509dfc90571b8d89af29b2dff393099e6a689fd7`. Requires Python >=3.11.
+- Weight bundle: `models_class1_presentation`, release **2.3.0**, archive `models_class1_presentation.20260928.tar.bz2`, 160356140 bytes, SHA256 `768e360832b3d45dfe9d5e8cde4ffcb90abdb87773ca65f3a86ba7cc20f614db`, URL `https://github.com/openvax/mhcflurry/releases/download/2.3.0/models_class1_presentation.20260928.tar.bz2`.
+- Per-file SHA256 of the 44 files extracted from that archive (paths relative to the archive's extraction root; `sha256sum` format; the same list is kept git-ignored at `specs/issue-26-weights.sha256`, hashes only, never weights):
+```
+e56b514caa224e38258c633f2f611a475ba814b93e0965724d127b16bf9b3238  models/GENERATE.sh
+0967249e8d73dc06a675ecfafae71f03f90d13a274bb1c0122140d22d521df8a  models/affinity_predictor/allele_sequences.csv
+ebee03e6c88ed6ed768953196dd48e3c1e410abd72ce5729867410776a965ad6  models/affinity_predictor/info.txt
+5e749c5b9da19ee2b0467aa2486b447a9e2971b13f7954a803f75f93fc12d56e  models/affinity_predictor/manifest.csv
+9cb4ee611dfce6b7f8c3365bd420546ef4f05e91af3e18ef58abec4dbd30df2b  models/affinity_predictor/percent_ranks.json
+80bcdf5c250ce9954524b7bffccf80f030add9e9a090dd61bed0380f55652980  models/affinity_predictor/pseudosequences.mhcflurry.39aa.csv
+842afffc5d56629608adf61508a5693787a09345216dd361a353476ef7f60565  models/affinity_predictor/weights_PAN-CLASS1-1-023e475ab69a6b2e.npz
+c804b5a4945df017d6c85160c51a51b49014cc435cae8cb97d7df11fa48f7e19  models/affinity_predictor/weights_PAN-CLASS1-1-21872705eecbad28.npz
+fc3c2ca844fdcbd37af9f46e9ef818d91fd9ba30b46d75999ecb05de665900c7  models/affinity_predictor/weights_PAN-CLASS1-1-5c21c209aa71dcbe.npz
+8d500ec31eeb23e15bef14e913256a78fb9dca7aecd80ddff74876e601619e3f  models/affinity_predictor/weights_PAN-CLASS1-1-5e8cfd8467919f6a.npz
+fd9599b56c8aab097377e803b55d5f8d3ffc0bf3150521ffaa0ee6d97ea646f2  models/affinity_predictor/weights_PAN-CLASS1-1-a1852d5c4dd657ba.npz
+64580b7f7ae5d1178c88f47108cd309f2ddd140f23d080070344fc13733dc221  models/affinity_predictor/weights_PAN-CLASS1-1-b8cfcfd3e5868e3d.npz
+2aa1a0f6493ab89718e1a1da789864aa1195ca3db0805ab07c5265b0959dc664  models/affinity_predictor/weights_PAN-CLASS1-1-c734d88715df1670.npz
+57ce2368b733ec79ef5bd2014e59dbae2c8e8e6878ad720e46f63ef74d533312  models/affinity_predictor/weights_PAN-CLASS1-1-e7ade34181bb9774.npz
+8a8d098b259fdc8d44647748d80543208e084b2fc34924a21667592efae02856  models/affinity_predictor/weights_PAN-CLASS1-1-edb7484c5406eaca.npz
+6bdb3ed4ecf0a4d9e1fe525fc1e29eac03740c2a5d943d65fb40d3afa3231d18  models/affinity_predictor/weights_PAN-CLASS1-1-f38e10af5757cedc.npz
+72fd23175ee80150e7aa4c2b3a539747f54fc33972fac5c5fcfb1790cd639821  models/affinity_predictor/weights_PAN-CLASS1-1-f54dfdc7a7f34534.npz
+da310aad1251ea225af7f8e9330266fb13bc7aee4b67e4dfd55c3aff55bc7468  models/affinity_predictor_train_data.csv.bz2
+d262b457324fab4a55e32fec7c03fb557f7207428584c1bbece4e00f97bac11b  models/inference_export.json
+bf943067a3cec7faf51b5d0bc9d25dbee3f470d7f3ab0286ec6756d16687383e  models/info.txt
+39e53c5ea6ad30d19f59b9822e47832d8b154cd8b28d5a8cab365540fb40e233  models/percent_ranks.json
+77a1ae374699083b72bf668ea683ccfb6ef7234a876d1971cd3e72c19605c870  models/processing_predictor_no_flank_train_data.csv.bz2
+f4cd17561199ff17cfbca9c0d12916a83ea2b417837ab07d092551437a4d64bf  models/processing_predictor_with_flanks/info.txt
+57d305002b9924375a9e399684f9e7e6dc08ca6b5af40486d92575e09cc76a7e  models/processing_predictor_with_flanks/manifest.csv
+7acbffb7a61d613bf82540ed106d049f32910a77173b33e828f34d0b0dc0e81f  models/processing_predictor_with_flanks/weights_CLEAVAGE-CLASSI-0-8ad35a033762a838.npz
+c82a5f95ee7e206265467d9bdfab92daa84535b3e6319a0cfa613048ebd07898  models/processing_predictor_with_flanks/weights_CLEAVAGE-CLASSI-1-9192668617f23d74.npz
+1868756ee5f729f5fdf96276036bab5c7bf4205478717d6d720c8a80e618f24f  models/processing_predictor_with_flanks/weights_CLEAVAGE-CLASSI-2-1e4fb6ad31df3e22.npz
+305a7085814fc24f849ac556710f723b78dcd97cf3fe3f30b8bde9be7fe87cf3  models/processing_predictor_with_flanks/weights_CLEAVAGE-CLASSI-3-8bc0e3428d0e5cf2.npz
+dc134e9b4774adc8117c9d505a055b3550c18454c829b29f6ab12563398c08e5  models/processing_predictor_with_flanks/weights_CLEAVAGE-CLASSI-4-75375b3a41044ed1.npz
+058a0b4409b6f25347a48c4bfa410e98d25d937c4182658ec1967caa37652094  models/processing_predictor_with_flanks/weights_CLEAVAGE-CLASSI-5-76db7593e8038320.npz
+c5182c629bd4928d00b01ceb58c19c5fa0d6a555fe2e4ea61c4eca17a73b40ec  models/processing_predictor_with_flanks/weights_CLEAVAGE-CLASSI-6-658c7b4255f233d8.npz
+fecc6950b92f07a022baf2214edfe05877af803ea94b515e8003e889601ed871  models/processing_predictor_with_flanks/weights_CLEAVAGE-CLASSI-7-4536fc3d6ab474bd.npz
+2431ef4636bb0862136aaade1882dd53d5c0409d4707f6129c318045bebdb46d  models/processing_predictor_with_flanks_train_data.csv.bz2
+f4cd17561199ff17cfbca9c0d12916a83ea2b417837ab07d092551437a4d64bf  models/processing_predictor_without_flanks/info.txt
+93a2ed30e31a905cc30eefdbfea38743fdfa0265857569d5d39d4accb0f4c35f  models/processing_predictor_without_flanks/manifest.csv
+ffc2e34d1970054886dee3a8ba1455f5d901c7fdf9bad0cb0dc1749fb2116b4a  models/processing_predictor_without_flanks/weights_CLEAVAGE-CLASSI-0-cc22ef7c55f2731b.npz
+977aae98fd2bd8d56cb24b0bd4d19323d15da512419f6824ac4048ddd6ae0517  models/processing_predictor_without_flanks/weights_CLEAVAGE-CLASSI-1-64371e63390e16fe.npz
+28bab3620e5ca4b64510a5198a121cb37bcebd92b5e4921262bfeb8a3f204b2c  models/processing_predictor_without_flanks/weights_CLEAVAGE-CLASSI-2-3b5d5a81459aef7a.npz
+21c310755e0a2fa8c5b684b40f63179bf897f20f07ecd15962f2ca60346d2375  models/processing_predictor_without_flanks/weights_CLEAVAGE-CLASSI-3-d3a2e835a1e6756e.npz
+98dfda6df43ff0753681588a4b089db0f0566589f755fe98161aab0fe3ab9d4c  models/processing_predictor_without_flanks/weights_CLEAVAGE-CLASSI-4-65673d67bc4de23d.npz
+9e89488c5787d72fd0a1d8463138e85e1b4278c5225fc2229f3bc048af64c2a5  models/processing_predictor_without_flanks/weights_CLEAVAGE-CLASSI-5-8ef6d765fb1b4b27.npz
+39cde64d0df86661ec46166b68010968e64e0263c0fdf9cbe9b0fa16c8a61021  models/processing_predictor_without_flanks/weights_CLEAVAGE-CLASSI-6-0746724132d39a58.npz
+dc9be1251c79b6588e9288f38f9f7f75ad6d80eab5d33b6236c751d61e1ebd6b  models/processing_predictor_without_flanks/weights_CLEAVAGE-CLASSI-7-94cc1cdf0256677d.npz
+ce91f12e0d6f437ed5477d55fd9df81bef6bdb5a70344be8c6a9f71bd83402fd  models/weights.csv
+```
+- Verify-before-use (no network): `tar -xjf models_class1_presentation.20260928.tar.bz2 -C <dir>`, then `(cd <dir> && sha256sum -c mhci-weights.sha256)`. It MUST report 44 `OK` before any `Class1PresentationPredictor.load()`; any `FAILED` aborts. Executed this pass: 44/44 OK on the clean tree; rc=1 with `./models/weights.csv: FAILED` on a mutated scratch copy. Network isolation was not demonstrated (`unshare -rn` returned "Operation not permitted"); the check is local hashing with no network call. `OPENVAX_OFFLINE=1 DATACACHE_OFFLINE=1` (extdocs) are the runtime switches for a future `mhcflurry` load and were not exercised, since `mhcflurry` is not installed.
+Status (AC-3 / FR-3 / DoD-4): **SATISFIED** (pin, weight bundle, per-file SHA256 and verify-before-use all recorded and executed). Blocker (2) of the earlier block is resolved; this does not change the ruling.
+CPU determinism (unchanged from the earlier block, restated for the reopen checklist): recipe `torch.use_deterministic_algorithms(True)` (no `warn_only`), `torch.set_num_threads(1)`, seed 42, `PYTHONHASHSEED=0 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 CUBLAS_WORKSPACE_CONFIG=:4096:8`, allele list `sorted(predictor.supported_alleles)`, tiling order = panel row order, then start position, then sorted allele. Two-run equality: **NOT executed**, `NEEDS VERIFICATION` (reopen R3). Pass 2 did not install `torch`/`mhcflurry` (heavy runtime, outside the no-dependency spike). Residual nondeterminism as in the earlier block.
+CI shape, scientific framing, `docs/limits.md`: unchanged from the earlier block. `docs/limits.md` is byte-unchanged, so the ruling remains no-go (reopen R4).
+Reopen conditions after pass 2: R1 (weight licence stated with SPDX or terms, source and retrieval date) — OPEN; R2 (exact release and 2.3.0 weight bundle pinned, per-file SHA256 listed, `sha256sum -c` passes offline) — **SATISFIED this pass**; R3 (CPU recipe executed with two identical runs on a recorded machine) — OPEN; R4 (narrow `docs/limits.md` amendment applied in a reviewed change) — OPEN.
+Evidence table (pass 2):
+
+| Claim | Source / version / hash | Status |
+|-------|-------------------------|--------|
+| `mhcflurry` 2.5.34 pin resolves | `pip index versions mhcflurry` (2026-12-03): latest 2.5.35; 2.5.34 absent | refuted; replaced by 2.5.35 |
+| `mhcflurry` 2.5.35 wheel SHA256 | `pip download` + PyPI JSON digest `9e0d828f…64af` (equal) | verified |
+| `mhcflurry` 2.5.35 sdist SHA256 | PyPI JSON digest `86f275fd…fd7` (downloaded file equal) | verified |
+| Code licence Apache-2.0 | wheel METADATA + `licenses/LICENSE`; GitHub API `spdx_id: Apache-2.0` | verified |
+| Weight bundle 2.3.0 catalogue entry | `downloads.yml` in the 2.5.35 wheel (`current-release: 2.3.0`) | verified |
+| Weight bundle archive SHA256 | downloaded archive `768e3608…614db`, size 160356140 = catalogue = GitHub asset digest = release `SHA256SUMS` | verified (four sources) |
+| Per-file SHA256 (44 files) | `sha256sum` over the extracted archive; `sha256sum -c` 44/44 OK; mutated copy FAILED rc=1 | verified (local) |
+| Weight licence / SPDX | none in release body, `downloads.yml`, wheel, bundle files, repository tree | UNKNOWN — NEEDS VERIFICATION (R1) |
+| Two-run CPU equality | not executed (runtime not installed in this spike) | NEEDS VERIFICATION (R3) |
+| `docs/limits.md` unchanged | `git diff` empty for the file | verified; forces no-go (R4) |
+
+Follow-up (offline-safe, FR-8): unchanged. Won't Do closure note at `specs/issue-26-wontdo.md` (updated this pass to cite the verified pin); tracker closure of #26 as Won't Do: NEEDS VERIFICATION (human handoff). Confirming #25 closed: NEEDS VERIFICATION (human handoff).
+Code review (DoD-14): the review in this workflow happens in the pipeline's dedicated review phase after the DoD gate. This pass does not self-approve; the "code review approved" item is recorded as pending that phase (NEEDS VERIFICATION).
+Scope: `decisions.md` only (one appended dated block). Git-ignored working state updated: `specs/issue-26-wontdo.md`, `specs/issue-26-weights.sha256`, `specs/issue-26-progress.md`. Downloads live only under `/tmp/opencode/dl` and are not committed. Model weights are not committed (NFR-3). No code, test, fixture, packaging, CI or `docs/` change. DoD-12 (coverage) N/A: Markdown-only change.
