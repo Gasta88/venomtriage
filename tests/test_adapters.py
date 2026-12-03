@@ -470,6 +470,22 @@ def test_installed_panel_sweep_selects_identity_chain_without_raising():
         assert covered <= set(range(1, len(mature) + 1)), accession
 
 
+def test_installed_p01398_hetatm_records_add_no_positions():
+    # Spec Edge Cases: P01398/1KBA carries 56 HETATM records; only the counted
+    # ATOM residues may appear as positions (no HETATM-derived positions).
+    pytest.importorskip("Bio")
+    from venomtriage.invariants.pdb_chains import map_residues
+
+    _, pdb, mature = next(c for c in _panel_cases() if c[0] == "P01398")
+    hetatm_lines = [
+        ln for ln in pdb.read_text(encoding="utf-8").splitlines() if ln.startswith("HETATM")
+    ]
+    assert len(hetatm_lines) == 56
+    result = compute_sasa(pdb, mature)
+    atom_positions = set(map_residues(pdb, mature).numbering.values())
+    assert {r.position for r in result.residues} == atom_positions
+
+
 def test_installed_1yi7_and_2qc1_negatives_are_invariant_errors():
     pytest.importorskip("Bio")
     from venomtriage.errors import InvariantError
