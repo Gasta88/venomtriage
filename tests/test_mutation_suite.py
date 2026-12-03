@@ -21,7 +21,12 @@ from pathlib import Path
 import pytest
 
 from venomtriage.errors import InvariantError
-from venomtriage.invariants import parse_fasta, resolve_mature
+from venomtriage.invariants import (
+    check_composition,
+    composition,
+    parse_fasta,
+    resolve_mature,
+)
 from venomtriage.invariants.pdb_chains import (
     parse_pdb,
     select_toxin_chain,
@@ -139,3 +144,36 @@ def test_negative_control_unmutated_pair_passes():
     reference = _reference_chain(P60615_PDB, P60615_FASTA, offset)
     mature = resolve_mature(parse_fasta(P60615_FASTA), offset)
     assert verify_chain_identity(reference, mature) is None
+
+
+# ---- AC-2: composition unknown residue (FR-3) --------------------------------
+
+def test_ac2_composition_unknown_residue_raises(tmp_path):
+    # Replace the first residue of a P45639 FASTA copy (M at index 0 -> X;
+    # §2.9 first byte is 'M'). composition() must name the residue and its
+    # index (findings §2.8 composition.py:43).
+    mutated = _mutated_fasta_copy(
+        tmp_path, P45639_FASTA, lambda seq: "X" + seq[1:]
+    )
+    with pytest.raises(
+        InvariantError, match=re.escape(EXPECTED_MESSAGES["AC-2"])
+    ):
+        composition(parse_fasta(mutated))
+
+
+# ---- AC-7: totals reconcile (FR-8) --------------------------------------------
+
+def test_ac7_totals_reconcile_raises():
+    # Increment one residue count by +1 in counts derived from the committed
+    # P45639 mature chain: composition(mature) sums to 36 by construction
+    # (§2.9), so the corrupted dict sums to 37 != mature length 36
+    # (findings §2.8 composition.py:56; 37 = 36 + 1 by mutation definition).
+    offset = _offsets()["P45639"]
+    mature = resolve_mature(parse_fasta(P45639_FASTA), offset)
+    counts = composition(mature)
+    assert sum(counts.values()) == P45639_MATURE_LEN
+    counts[min(counts)] += 1  # deterministic single +1 corruption
+    with pytest.raises(
+        InvariantError, match=re.escape(EXPECTED_MESSAGES["AC-7"])
+    ):
+        check_composition(counts, P45639_MATURE_LEN)

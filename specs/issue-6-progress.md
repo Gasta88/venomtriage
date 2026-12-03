@@ -46,7 +46,8 @@ Environment note (Risk R-5): this session's sandbox **has** `python3` 3.11.2 + p
 
 - [x] S1: Mutation-suite skeleton — `tests/test_mutation_suite.py` with REPO_ROOT/fixture constants, DEC-scoped `_reference_chain`, tmp_path FASTA-copy idiom, AC-1 chain-arithmetic mutation + FR-9 negative control. Verify: `pytest tests/test_mutation_suite.py -v` → 2 passed.
       Evidence: `python -m pytest tests/test_mutation_suite.py -v` → **2 passed in 0.04s** (`test_ac1_chain_arithmetic_truncation_raises` PASSED, `test_negative_control_unmutated_pair_passes` PASSED). AC-1 asserts `chain identity mismatch: pdb len 74 vs mature len 73` + `identical over the shared prefix`; negative control proves the harness path returns None on the unmutated pair (FR-9).
-- [ ] S2: AC-2 composition (M1→X) + AC-7 totals reconcile (+1 count). Verify: suite → 4 passed.
+- [x] S2: AC-2 composition (M1→X) + AC-7 totals reconcile (+1 count). Verify: suite → 4 passed.
+      Evidence: `python -m pytest tests/test_mutation_suite.py -v` → **4 passed in 0.24s** (`test_ac2_composition_unknown_residue_raises` PASSED asserting `unknown residue 'X' at index 0`; `test_ac7_totals_reconcile_raises` PASSED asserting `composition sum 37 != mature length 36`).
 - [ ] S3: AC-3 disulfide (Cys19→Ser, bonds via `pdb_chain_for_accession`+`parse_pdb_ssbonds`, `_reference_chain` NOT used). Verify: suite → 5 passed.
 - [ ] S4: AC-4 structure identity (1YI7 → MSE breach) + AC-5 coordinate mapping (appended ATOM resSeq 37). Verify: suite → 7 passed.
 - [ ] S5: AC-6 table schema (drop `count` row 0) + FR-12 distinctness register. Verify: suite → 9 passed.
