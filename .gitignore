@@ -13,5 +13,8 @@ htmlcov/
 .ci-out-a/
 .ci-out-b/
 
+# default report output dir (venomtriage run --out out/)
+/out/
+
 # Local-only spec-driven workflow artifacts (working state, not history)
 /specs/
