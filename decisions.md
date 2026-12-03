@@ -200,3 +200,17 @@ Rationale: The issue's AC-1 (`tables/sasa.csv` on a passing run) and AC-4 (missi
 Alternatives considered: (A) always write `tables/sasa.csv`, header-only when missing (rejected — changes the required six-artifact contract and encodes "not computed" as an empty computed table); (B) fold SASA into `tables/composition.csv`-style core tables or into `totals` (rejected — violates the "core payload isolated" constraint and would pull adapter numbers into reconciliation arithmetic); (C) hard-code `Bio.__version__` without a fallback (rejected — a missing attribute would crash the provenance block instead of being labeled `unknown`); (D) a new adapter status value such as `partial`/`error` (rejected — FR-3 keeps the existing `present`/`missing` vocabulary).
 
 Scope: `src/venomtriage/adapters/sasa.py` (`SASA_SCHEMA`, `validate_sasa_table`, `backend_provenance`), `src/venomtriage/report.py` (SASA collection, `sasa` payload section, `## SASA` block, conditional `tables/sasa.csv`), `tests/test_adapters.py`, `tests/test_report.py` (the former "no adapter-derived value" pin and missing-mode SASA assertions), `tests/test_report_sasa.py` (installed-path, skipped without Biopython), `docs/reference.md` §Report/§Adapters, `docs/limits.md`, `README.md` artifact tree, `.github/workflows/ci.yml` (non-required `structure-extra` job only). The required stdlib `ci` job and the `[structure]` extra's declared dependency are unchanged.
+
+---
+
+## 2026-12-03 — Mutation-suite register extended to eight cases for issue 25
+
+Issue: 25
+
+Decision: `tests/test_mutation_suite.py` gains an eighth case, `test_sasa_table_position_out_of_range_raises`, which corrupts a test-local SASA row's `position` to `0` and asserts `validate_sasa_table` raises `SASA table row 0 column 'position' value 0 outside range (1, None)`. The distinctness register (`EXPECTED_MESSAGES["AC-8"]`, `test_distinctness_register`) and `docs/reference.md` §Mutation suite move from seven to eight. The case exercises the issue-25 stdlib `validate_sasa_table` guard only (no Biopython import), so it runs in the required no-extra CI job.
+
+Rationale: AGENTS.md "Testing conventions" requires a mutation case for every added guard. `validate_sasa_table` was added by issue 25 but was only unit-tested in `tests/test_adapters.py`; the register was pinned at seven issue-6 cases, so the dedicated negative-path suite did not exercise the new rejection paths. An eighth case keeps the register the single source of mutation coverage without changing the seven existing messages.
+
+Alternatives considered: (A) add the SASA case only to `tests/test_adapters.py` (rejected — that is the existing coverage the finding says is insufficient, and AGENTS.md points at the mutation suite); (B) replace an existing AC case (rejected — would drop issue-6 coverage); (C) key the new message outside `EXPECTED_MESSAGES` (rejected — breaks the uniform register mechanism).
+
+Scope: `tests/test_mutation_suite.py` (`EXPECTED_MESSAGES`, the new test, `test_distinctness_register`) and `docs/reference.md` §Mutation suite. No production code, fixtures, or required CI dependency change.

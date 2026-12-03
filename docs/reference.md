@@ -408,7 +408,7 @@ selection resolves to `A` against `P60616.fasta` and the P60615 pairing raises
 ### Mutation suite
 
 `tests/test_mutation_suite.py` corrupts one committed fixture per
-invariant — seven mutations, each asserting the specific `InvariantError`
+invariant — eight mutations, each asserting the specific `InvariantError`
 its guard raises. Every test copies fixture bytes into pytest's `tmp_path`
 and mutates **only the copy**; committed fixtures are never modified (DEC-a,
 proved by `tests/test_fixtures.py` staying green). A negative control runs
@@ -424,8 +424,9 @@ not on a broken harness.
 | coordinate mapping | appended ATOM resSeq 37 | `map_residues` | `lies outside the mature chain: position 37 is not in 1..36` |
 | table schema | `count` key dropped, row 0 | `validate_composition_table` | `composition table row 0 missing required column 'count'` |
 | totals reconcile | one count +1 | `check_composition` | `composition sum 37 != mature length 36` |
+| SASA table range | SASA row position 0 | `validate_sasa_table` | `SASA table row 0 column 'position' value 0 outside range (1, None)` |
 
-The seven expected substrings are pairwise distinct (register test in the
+The eight expected substrings are pairwise distinct (register test in the
 same file), satisfying "each mutation must trigger a specific, distinct
 error message".
 
