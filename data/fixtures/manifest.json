@@ -1,0 +1,118 @@
+{
+  "schema_version": "1",
+  "generated": "2026-12-01",
+  "fixtures": [
+    {
+      "accession": "P60615",
+      "fasta": {
+        "path": "data/fixtures/fasta/P60615.fasta",
+        "source_url": "https://rest.uniprot.org/uniprotkb/P60615.fasta",
+        "retrieved": "2026-12-01",
+        "sha256": "74c49144512ba0b9339fb99d94aa4b8b49667b15b67519f71a221a1e3683aa05"
+      },
+      "pdb": {
+        "path": "data/fixtures/pdb/P60615.pdb",
+        "pdb_id": "1ABT",
+        "pdb_to_unp_offset": 21,
+        "source_url": "https://files.rcsb.org/download/1ABT.pdb",
+        "retrieved": "2026-12-01",
+        "sha256": "66ff0f8dcdb37f5eb3bc8a5c4dc358b5b4d9b3b2b1dadbdd05f3f28816b6617f"
+      }
+    },
+    {
+      "accession": "P01391",
+      "fasta": {
+        "path": "data/fixtures/fasta/P01391.fasta",
+        "source_url": "https://rest.uniprot.org/uniprotkb/P01391.fasta",
+        "retrieved": "2026-12-01",
+        "sha256": "69ace05c69cfb40178fa4c9c71adaa84740557f853346330c04193d0c58db7dc"
+      },
+      "pdb": {
+        "path": "data/fixtures/pdb/P01391.pdb",
+        "pdb_id": "1CTX",
+        "pdb_to_unp_offset": 0,
+        "source_url": "https://files.rcsb.org/download/1CTX.pdb",
+        "retrieved": "2026-12-01",
+        "sha256": "c3ffa8e60abe4c02c595bac8f1bec5d6d6752ff2d8785a9d3775b29a6fa010ec"
+      }
+    },
+    {
+      "accession": "P01398",
+      "fasta": {
+        "path": "data/fixtures/fasta/P01398.fasta",
+        "source_url": "https://rest.uniprot.org/uniprotkb/P01398.fasta",
+        "retrieved": "2026-12-01",
+        "sha256": "92063951b9835a495d946761a6c6b57030d39a7c6771a7f9ec0b331c9e912d53"
+      },
+      "pdb": {
+        "path": "data/fixtures/pdb/P01398.pdb",
+        "pdb_id": "1KBA",
+        "pdb_to_unp_offset": 21,
+        "source_url": "https://files.rcsb.org/download/1KBA.pdb",
+        "retrieved": "2026-12-01",
+        "sha256": "e7d5a4b4410a01c34d8444fcac7b996fc9937bca42d903c89b96c0a5c95fbee8"
+      }
+    },
+    {
+      "accession": "P45639",
+      "fasta": {
+        "path": "data/fixtures/fasta/P45639.fasta",
+        "source_url": "https://rest.uniprot.org/uniprotkb/P45639.fasta",
+        "retrieved": "2026-12-01",
+        "sha256": "9b4da0ec5491b6a2f639ff7bdc7a369246655db264299356708e9d6a2f0f6241"
+      },
+      "pdb": {
+        "path": "data/fixtures/pdb/P45639.pdb",
+        "pdb_id": "1CHL",
+        "pdb_to_unp_offset": 0,
+        "source_url": "https://files.rcsb.org/download/1CHL.pdb",
+        "retrieved": "2026-12-01",
+        "sha256": "032a870200d61c62b2dde50578a793d5f6272f11aba6e9532cf52af01fe2a53e"
+      }
+    }
+  ],
+  "structures": [
+    {
+      "path": "data/fixtures/structures/2QC1.pdb",
+      "kind": "pdb",
+      "pdb_id": "2QC1",
+      "source_url": "https://files.rcsb.org/download/2QC1.pdb",
+      "retrieved": "2026-12-02",
+      "sha256": "667ef5a7446dbaa9705c41d4993293ea37b55411f3e3e2629239f47241d99d20",
+      "purpose": "issue-4 AC-4 complex: alpha-bungarotoxin bound to the mouse AChR alpha-subunit. Toxin chain A is UniProt P60616 (isoform V31, single A31V vs P60615) and chain B is P04756 — used both to prove selection lands on the toxin chain and, against the P60615 panel mature chain, as a permanent strict-identity rejection (DEC-k)."
+    },
+    {
+      "path": "data/fixtures/structures/1YI7.pdb",
+      "kind": "pdb",
+      "pdb_id": "1YI7",
+      "source_url": "https://files.rcsb.org/download/1YI7.pdb",
+      "retrieved": "2026-12-02",
+      "sha256": "836ce5d11d15c3a885963f816ea5f065332573263babc1c6fd46480c0d6fa464",
+      "purpose": "issue-4 AC-3 permanent wrong-PDB negative: Clostridium acetobutylicum beta-D-xylosidase (UniProt Q97DM1) with MSE residues, not alpha-bungarotoxin — the F5 audit error class this issue exists to catch."
+    },
+    {
+      "path": "data/fixtures/structures/P60616.fasta",
+      "kind": "fasta",
+      "accession": "P60616",
+      "source_url": "https://rest.uniprot.org/uniprotkb/P60616.fasta",
+      "retrieved": "2026-12-02",
+      "sha256": "c98e5959286f93d2c300e06e8554eb4d185edc81bdfd875375cf0f9b8fff45fd",
+      "purpose": "issue-4 DEC-k: mature-chain input for 2QC1 toxin-chain selection. Alpha-bungarotoxin isoform V31; UniProt FT SIGNAL 1..21 / CHAIN 22..95, i.e. 0-indexed pdb_to_unp_offset 21 as for P60615 (DEC-e convention)."
+    }
+  ],
+  "annotations": [
+    {
+      "path": "data/fixtures/disulfides.tsv",
+      "description": "UniProt FT DISULFID features per panel accession (issue-3 AC-6 authoritative annotation, DEC-g); positions verbatim in UniProt precursor numbering; partner_chain 'B' rows from /note 'Interchain (with C-N); in homodimer'. Per-accession endpoints are recorded in source_urls (an extension to DEC-a's per-file source_url).",
+      "source_url": "https://rest.uniprot.org/uniprotkb/stream?format=txt&query=accession:P60615+OR+accession:P01391+OR+accession:P01398+OR+accession:P45639",
+      "source_urls": {
+        "P01391": "https://rest.uniprot.org/uniprotkb/P01391.txt",
+        "P60615": "https://rest.uniprot.org/uniprotkb/P60615.txt",
+        "P01398": "https://rest.uniprot.org/uniprotkb/P01398.txt",
+        "P45639": "https://rest.uniprot.org/uniprotkb/P45639.txt"
+      },
+      "retrieved": "2026-12-02",
+      "sha256": "184ac101442214dbee9cb2924fa7667148db9b0c4a7070a94c7cc9ae66d929e6"
+    }
+  ]
+}
