@@ -359,6 +359,96 @@ def test_installed_hetatm_collision_cannot_impersonate_a_position(tmp_path):
     assert moved.unresolved == base.unresolved
 
 
+# Numeric regression pin for P60615 chain A (issue-24 S3 / AC-1 numeric).
+# Captured red-first from the real Biopython path (Biopython 1.88, NumPy 2.4.6,
+# ShrakeRupley defaults probe_radius=1.4, n_points=100). It pins this
+# implementation's output for regression; it is NOT an independent oracle.
+P60615_CHAIN_A_SASA_LITERAL = (
+    (1, "I", 43.4347),
+    (2, "V", 42.6993),
+    (3, "C", 0.0),
+    (4, "H", 24.0074),
+    (5, "T", 0.0),
+    (6, "T", 50.806),
+    (7, "A", 16.9897),
+    (8, "T", 153.0875),
+    (9, "S", 7.8421),
+    (10, "P", 133.4431),
+    (11, "I", 79.076),
+    (12, "S", 36.5279),
+    (13, "A", 54.1536),
+    (14, "V", 58.7063),
+    (15, "T", 85.413),
+    (16, "C", 11.9222),
+    (17, "P", 126.3155),
+    (18, "P", 90.3623),
+    (19, "G", 37.4584),
+    (20, "E", 104.5036),
+    (21, "N", 98.1873),
+    (22, "L", 26.0677),
+    (23, "C", 0.0),
+    (24, "Y", 0.0),
+    (25, "R", 11.8928),
+    (26, "K", 61.7653),
+    (27, "M", 0.0),
+    (28, "W", 92.6635),
+    (29, "C", 26.5603),
+    (30, "D", 50.4154),
+    (31, "A", 43.0574),
+    (32, "F", 100.106),
+    (33, "C", 96.2102),
+    (34, "S", 86.989),
+    (35, "S", 96.2344),
+    (36, "R", 228.2546),
+    (37, "G", 28.6353),
+    (38, "K", 93.2094),
+    (39, "V", 54.5921),
+    (40, "V", 23.5337),
+    (41, "E", 95.5883),
+    (42, "L", 3.8419),
+    (43, "G", 19.0468),
+    (44, "C", 16.0335),
+    (45, "A", 6.3045),
+    (46, "A", 50.9248),
+    (47, "T", 108.0234),
+    (48, "C", 41.9729),
+    (49, "P", 70.1078),
+    (50, "S", 90.1192),
+    (51, "K", 198.6639),
+    (52, "K", 44.2752),
+    (53, "P", 130.5989),
+    (54, "Y", 196.5664),
+    (55, "E", 45.7769),
+    (56, "E", 94.7982),
+    (57, "V", 32.5924),
+    (58, "T", 41.2607),
+    (59, "C", 40.2753),
+    (60, "C", 23.0618),
+    (61, "S", 83.1902),
+    (62, "T", 50.2883),
+    (63, "D", 108.1884),
+    (64, "K", 144.5236),
+    (65, "C", 61.7936),
+    (66, "N", 0.0),
+    (67, "P", 51.9104),
+    (68, "H", 43.856),
+    (69, "P", 63.4451),
+    (70, "K", 42.6015),
+    (71, "Q", 89.9972),
+    (72, "R", 199.1875),
+    (73, "P", 135.4499),
+    (74, "G", 146.2602),
+)
+
+
+def test_installed_p60615_chain_a_sasa_regression_literal():
+    pytest.importorskip("Bio")
+    pdb, mature = _panel_cases()[0][1], _panel_cases()[0][2]
+    result = compute_sasa(pdb, mature)
+    observed = tuple((r.position, r.residue, r.sasa) for r in result.residues)
+    assert observed == P60615_CHAIN_A_SASA_LITERAL
+
+
 def test_installed_panel_sweep_selects_identity_chain_without_raising():
     pytest.importorskip("Bio")
     from venomtriage.invariants.pdb_chains import select_toxin_chain
