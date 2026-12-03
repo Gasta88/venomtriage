@@ -11,11 +11,13 @@ the limits travel with the output.
   the exact committed input bytes (SHA256-pinned fixtures). It predicts
   no property of any peptide — no developability score, no stability,
   no activity, no MHC binding. The optional `[structure]` adapter computes
-  SASA, but no SASA value is reported. Where a value cannot be
-  computed, the report says so explicitly (`tables/adapters.csv` labels
-  every unimplemented adapter `missing`); no adapter-derived number
-  appears anywhere in a report, and absence is never implied by a blank
-  cell.
+  SASA, and SASA is reported only when `[structure]` is installed, with
+  its backend version, algorithm, and input SHA256s. Without the extra,
+  `sasa` is reported as `missing` with the install hint and no SASA value
+  appears. Where a value cannot be computed, the report says so explicitly
+  (`tables/adapters.csv` labels every unimplemented adapter `missing`), and
+  absence is never implied by a blank cell. SASA is not a predictor
+  output and is not part of the reconciled core totals.
 - **Not a validated model.** There is no benchmark, no validation
   dataset, and no accuracy claim. The invariant checks are mechanical
   data-consistency rules (composition sums, disulfide frameworks,
@@ -35,5 +37,5 @@ and chain-identity invariants. Output is deterministic — identical
 checkout plus identical invocation ⇒ byte-identical artifacts (no
 timestamps, no paths, sorted keys, LF endings). Network fetch is out of
 scope for Phase 1. Structure/MHC backends are optional extras (SASA behind
-`[structure]`); when present, no adapter-derived value is rendered in a
-report yet.
+`[structure]`). When `[structure]` is installed, SASA values are rendered
+with provenance; no other adapter-derived value is rendered.

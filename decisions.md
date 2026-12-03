@@ -186,3 +186,45 @@ Scope: `src/venomtriage/adapters/sasa.py`, `pyproject.toml` (`[structure]` extra
 > Ratification note: the D-1 optional-`pdb_path`/`mature_seq` signature and D-2 chain-isolated SASA scope were adopted from the issue-24 spec's recommended options in the absence of a human ruling (spec-driven-workflow "agent must proceed" path). If overruled, the blast radius is `sasa.py` + `tests/test_adapters.py` only.
 
 > Signature correction (issue-24 automated spec review, turn 2): the Decision above was corrected from `compute_sasa(pdb_path, mature_seq=None, *, …)` to `compute_sasa(pdb_path=None, mature_seq=None, *, …)`. The original required `pdb_path` conflicted with the rationale's import-before-validation requirement: `report._probe_module` calls callables with zero args, so a required positional raises `TypeError` before the lazy import and misclassifies `sasa` as `present`. Required `pdb_path` is now explicitly rejected in Alternatives; no other part of the ruling changed.
+
+---
+
+## 2026-12-03 — SASA report contract: conditional `tables/sasa.csv`, `sasa` report section, six-artifact missing path
+
+Issue: 25
+
+Decision: SASA is reported in its **own additive section** and is never part of the core payload. (1) **Present** (`[structure]` importable, `collect_adapters()` reports `sasa` = `present`): `report.json` gains a top-level `sasa` object `{status: "present", hint: "", backend: {name: "biopython", version: <Bio.__version__>, algorithm: "ShrakeRupley", probe_radius: 1.4, n_points: 100}, inputs: [{accession, path, sha256}], rows: [{accession, position, residue, sasa}], per_accession: [{accession, chain, unresolved}]}`; `report.md` gains `## SASA` between `## Adapters` and `## Tables`; and `tables/sasa.csv` is written with exactly the columns `accession,position,residue,sasa`, panel-row order × ascending 1-based mature `position`, `sasa` as `f"{x:.4f}"`, LF-only. Rows are produced by `compute_sasa` unchanged (issue-24) and validated by `validate_sasa_table` against `SASA_SCHEMA` before any artifact is written. (2) **Missing** (`[structure]` absent): `sasa` is `{status: "missing", hint: <pinned install hint>, backend: null, inputs: [], rows: [], per_accession: []}`, the report.md section states `status: missing` with the reason, and **no `tables/sasa.csv` is written** — exactly the six existing artifacts. A header-only `sasa.csv` is explicitly **not** emitted. (3) `tables/adapters.csv` and the report adapters block keep enumerating adapters via `pkgutil`; `sasa` is `present`/`missing` with no new status values. (4) SASA values never enter `totals`, `reconciliation`, or any core table; the four core CSV schemas and the per-accession row fields are unchanged. (5) Provenance: `backend_provenance(probe_radius, n_points)` reads `Bio.__version__` via `getattr(..., "unknown")` at call time; `inputs` carries the SHA256 over the exact bytes of each PDB the SASA pass reads.
+
+Rationale: The issue's AC-1 (`tables/sasa.csv` on a passing run) and AC-4 (missing extra ⇒ `missing`, core CI green) are only jointly satisfiable if the CSV is conditional on the extra: the required CI job never installs Biopython, and it must keep the six-artifact contract that `tests/test_report.py` and `tests/test_report_cli.py` pin. A header-only missing-mode file would be a seventh artifact in the required gate and would blur "not computed" with "computed, zero rows". Keeping SASA in its own section and out of `totals`/`reconciliation` preserves the C-9 literals (247 / 38 / 19) and the reconciliation gate, because SASA is an adapter-derived, non-reconciling number. Hashing each PDB and recording the backend version and parameters is the issue's provenance requirement: a reader can reproduce or detect drift of an adapter number.
+
+Alternatives considered: (A) always write `tables/sasa.csv`, header-only when missing (rejected — changes the required six-artifact contract and encodes "not computed" as an empty computed table); (B) fold SASA into `tables/composition.csv`-style core tables or into `totals` (rejected — violates the "core payload isolated" constraint and would pull adapter numbers into reconciliation arithmetic); (C) hard-code `Bio.__version__` without a fallback (rejected — a missing attribute would crash the provenance block instead of being labeled `unknown`); (D) a new adapter status value such as `partial`/`error` (rejected — FR-3 keeps the existing `present`/`missing` vocabulary).
+
+Scope: `src/venomtriage/adapters/sasa.py` (`SASA_SCHEMA`, `validate_sasa_table`, `backend_provenance`), `src/venomtriage/report.py` (SASA collection, `sasa` payload section, `## SASA` block, conditional `tables/sasa.csv`), `tests/test_adapters.py`, `tests/test_report.py` (the former "no adapter-derived value" pin and missing-mode SASA assertions), `tests/test_report_sasa.py` (installed-path, skipped without Biopython), `docs/reference.md` §Report/§Adapters, `docs/limits.md`, `README.md` artifact tree, `.github/workflows/ci.yml` (non-required `structure-extra` job only). The required stdlib `ci` job and the `[structure]` extra's declared dependency are unchanged.
+
+---
+
+## 2026-12-03 — Mutation-suite register extended to eight cases for issue 25
+
+Issue: 25
+
+Decision: `tests/test_mutation_suite.py` gains an eighth case, `test_sasa_table_position_out_of_range_raises`, which corrupts a test-local SASA row's `position` to `0` and asserts `validate_sasa_table` raises `SASA table row 0 column 'position' value 0 outside range (1, None)`. The distinctness register (`EXPECTED_MESSAGES["AC-8"]`, `test_distinctness_register`) and `docs/reference.md` §Mutation suite move from seven to eight. The case exercises the issue-25 stdlib `validate_sasa_table` guard only (no Biopython import), so it runs in the required no-extra CI job.
+
+Rationale: AGENTS.md "Testing conventions" requires a mutation case for every added guard. `validate_sasa_table` was added by issue 25 but was only unit-tested in `tests/test_adapters.py`; the register was pinned at seven issue-6 cases, so the dedicated negative-path suite did not exercise the new rejection paths. An eighth case keeps the register the single source of mutation coverage without changing the seven existing messages.
+
+Alternatives considered: (A) add the SASA case only to `tests/test_adapters.py` (rejected — that is the existing coverage the finding says is insufficient, and AGENTS.md points at the mutation suite); (B) replace an existing AC case (rejected — would drop issue-6 coverage); (C) key the new message outside `EXPECTED_MESSAGES` (rejected — breaks the uniform register mechanism).
+
+Scope: `tests/test_mutation_suite.py` (`EXPECTED_MESSAGES`, the new test, `test_distinctness_register`) and `docs/reference.md` §Mutation suite. No production code, fixtures, or required CI dependency change.
+
+---
+
+## 2026-12-03 — SASA finite guard and ninth mutation case
+
+Issue: 25
+
+Decision: `validate_sasa_table` rejects a non-finite `float` (`math.isfinite` false) in any ranged column before the range comparisons, raising `InvariantError` `SASA table row {index} column {column!r} value {value!r} is not finite`. A ninth mutation case, `test_sasa_table_non_finite_sasa_raises`, corrupts a test-local SASA row's `sasa` to `float("nan")` and asserts that message; `EXPECTED_MESSAGES["AC-9"]`, `test_distinctness_register` (range(1, 10), nine entries), and `docs/reference.md` §SASA/§Mutation suite move from eight to nine. The case stays on the stdlib `validate_sasa_table` path (no Biopython import), so it runs in the required no-extra CI job.
+
+Rationale: `NaN` is a `float`, passes the type check, and evades both `value < low` and `value > high` because every comparison with `NaN` is false; without a finite guard a non-finite SASA value would slip past the schema gate and into `tables/sasa.csv`. AGENTS.md "Testing conventions" requires a mutation case for every added guard, and the distinctness register is the single source of mutation coverage.
+
+Alternatives considered: (A) rely on `sasa < low`/`sasa > high` alone (rejected — `NaN` comparisons are false, so it passes); (B) reject non-finite only for `sasa` (rejected — the guard is schema-range generic and also protects any future float range column); (C) add the case only to `tests/test_adapters.py` (rejected — AGENTS.md points at the mutation suite, and the register would miss it).
+
+Scope: `src/venomtriage/adapters/sasa.py` (`import math`, finite check in `validate_sasa_table`), `tests/test_mutation_suite.py` (`EXPECTED_MESSAGES["AC-9"]`, the new test, `test_distinctness_register`), `docs/reference.md` §SASA schema gate and §Mutation suite. No fixtures or required CI dependency change.

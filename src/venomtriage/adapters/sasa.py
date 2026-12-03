@@ -11,9 +11,11 @@ Chain identity and numbering come from ``select_toxin_chain`` and
 """
 
 import importlib
+import math
 from typing import NamedTuple
 
 from venomtriage.errors import InvariantError
+from venomtriage.invariants.composition import STANDARD_20
 from venomtriage.invariants.pdb_chains import map_residues, select_toxin_chain
 
 # Exact install-hint literal, pinned by tests/test_report.py (SASA_HINT) and
@@ -38,6 +40,84 @@ class SasaResult(NamedTuple):
     chain: str  # chain letter established by sequence match (DEC-h)
     residues: tuple[ResidueSasa, ...]  # ascending `position`, no duplicates
     unresolved: tuple[int, ...]  # ascending 1-based mature positions, reported not raised
+
+
+# issue-25 FR-4: declared schema for the SASA table (tables/sasa.csv and the
+# report.json `sasa.rows` payload). Mirrors DISULFIDE_SCHEMA's three-way check.
+SASA_SCHEMA = {
+    "columns": ["accession", "position", "residue", "sasa"],
+    "types": {"accession": str, "position": int, "residue": str, "sasa": float},
+    "ranges": {
+        "accession": None,
+        "position": (1, None),
+        "residue": STANDARD_20,
+        "sasa": (0.0, None),
+    },
+}
+
+
+def validate_sasa_table(rows, schema=SASA_SCHEMA):
+    """Validate SASA table rows against ``schema`` before any artifact write.
+
+    Raises ``InvariantError`` on a missing required column, a wrong value
+    type, or a value outside its declared range. Empty ``rows`` are valid.
+    """
+    for index, row in enumerate(rows):
+        for column in schema["columns"]:
+            if column not in row:
+                raise InvariantError(
+                    f"SASA table row {index} missing required column {column!r}"
+                )
+        for column, expected_type in schema["types"].items():
+            value = row[column]
+            if not isinstance(value, expected_type):
+                raise InvariantError(
+                    f"SASA table row {index} column {column!r} has wrong type "
+                    f"{type(value).__name__}, expected {expected_type.__name__}"
+                )
+        for column, allowed in schema["ranges"].items():
+            value = row[column]
+            if isinstance(value, float) and not math.isfinite(value):
+                raise InvariantError(
+                    f"SASA table row {index} column {column!r} value "
+                    f"{value!r} is not finite"
+                )
+            if allowed is None:
+                continue
+            if isinstance(allowed, frozenset):
+                if value not in allowed:
+                    raise InvariantError(
+                        f"SASA table row {index} column {column!r} value "
+                        f"{value!r} outside declared range"
+                    )
+            else:
+                low, high = allowed
+                if (low is not None and value < low) or (
+                    high is not None and value > high
+                ):
+                    raise InvariantError(
+                        f"SASA table row {index} column {column!r} value "
+                        f"{value!r} outside range {allowed}"
+                    )
+
+
+def backend_provenance(*, probe_radius=1.4, n_points=100):
+    """Name, installed version, and algorithm parameters of the SASA backend.
+
+    issue-25 FR-2 / NFR-3. The lazy Biopython import runs first, so a missing
+    extra raises the pinned install hint. ``version`` is read from the
+    installed ``Bio`` module at call time; it falls back to ``"unknown"`` only
+    if the attribute is genuinely absent.
+    """
+    _import_biopython()
+    bio = importlib.import_module("Bio")
+    return {
+        "name": "biopython",
+        "version": getattr(bio, "__version__", "unknown"),
+        "algorithm": "ShrakeRupley",
+        "probe_radius": probe_radius,
+        "n_points": n_points,
+    }
 
 
 def _import_biopython():
@@ -78,9 +158,15 @@ def compute_sasa(pdb_path=None, mature_seq=None, *, probe_radius=1.4, n_points=1
     structure = parser.get_structure("venomtriage", str(pdb_path))
     model = structure[0]  # first model: deterministic for the NMR fixtures
 
+    numbering = residue_map.numbering
+
     # No ATOM residues for the selected chain: reported, not raised (DEC-f).
     if chain not in model or next(model[chain].get_atoms(), None) is None:
-        return SasaResult(chain, (), tuple(residue_map.unresolved))
+        return SasaResult(
+            chain,
+            (),
+            tuple(sorted(set(residue_map.unresolved) | set(numbering.values()))),
+        )
 
     # Chain-scoped pass (D-2): the chain is the unit of identity. Crystallographic
     # HETATM/water atoms in the chain stay as occluders, as deposited.
@@ -88,7 +174,6 @@ def compute_sasa(pdb_path=None, mature_seq=None, *, probe_radius=1.4, n_points=1
         model[chain], level="R"
     )
 
-    numbering = residue_map.numbering
     by_position = {}
     for residue in model[chain].get_residues():
         # Standard residues only (mirrors map_residues' ATOM-only parse); a

@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 
+from venomtriage.adapters.sasa import validate_sasa_table
 from venomtriage.errors import InvariantError
 from venomtriage.invariants import (
     check_composition,
@@ -60,7 +61,7 @@ P60615_MATURE_LEN = 74
 P45639_MATURE_LEN = 36
 
 # Expected raise substrings (findings §2.8 message skeletons + the mutation
-# definitions). FR-12: the seven AC keys' values are pairwise distinct and
+# definitions). FR-12: the eight AC keys' values are pairwise distinct and
 # mutually non-containment — pinned by test_distinctness_register.
 EXPECTED_MESSAGES = {
     "AC-1": (
@@ -80,6 +81,10 @@ EXPECTED_MESSAGES = {
         f"composition sum {P45639_MATURE_LEN + 1} != mature length "
         f"{P45639_MATURE_LEN}"
     ),
+    "AC-8": (
+        "SASA table row 0 column 'position' value 0 outside range (1, None)"
+    ),
+    "AC-9": "SASA table row 0 column 'sasa' value nan is not finite",
 }
 
 
@@ -294,19 +299,49 @@ def test_ac6_table_schema_missing_column_raises():
         validate_composition_table(rows)
 
 
+# ---- issue-25: SASA table, position below declared range ----------------------
+
+def test_sasa_table_position_out_of_range_raises():
+    # A well-formed SASA row (SASA_SCHEMA contract literals, not the module
+    # under test) with position corrupted to 0 — below the declared (1, None)
+    # lower bound — must be rejected before any artifact write (sasa.py:88-95).
+    # Stdlib-only path: validate_sasa_table never imports Biopython.
+    row = {"accession": "P60615", "position": 0, "residue": "I", "sasa": 43.4347}
+    with pytest.raises(
+        InvariantError, match=re.escape(EXPECTED_MESSAGES["AC-8"])
+    ):
+        validate_sasa_table([row])
+
+
+def test_sasa_table_non_finite_sasa_raises():
+    # A well-formed SASA row with `sasa` corrupted to NaN — a float that
+    # passes the type check and evades the `sasa < 0` comparison — must be
+    # rejected by the finite guard before the range comparisons (sasa.py).
+    row = {
+        "accession": "P60615",
+        "position": 1,
+        "residue": "I",
+        "sasa": float("nan"),
+    }
+    with pytest.raises(
+        InvariantError, match=re.escape(EXPECTED_MESSAGES["AC-9"])
+    ):
+        validate_sasa_table([row])
+
+
 # ---- FR-12: distinctness register (static, no code under test) -----------------
 
 def test_distinctness_register():
     # "Each mutation must trigger a specific, distinct error message"
-    # (findings §1 Constraints): the seven expected substrings are pairwise
+    # (findings §1 Constraints): the nine expected substrings are pairwise
     # distinct AND mutually non-containment, so no mutation can satisfy
     # another's match= (AC-2 vs AC-4 edge case: one-letter FASTA-side
     # "unknown residue 'X' at index 0" vs three-letter SEQRES-side
     # "unknown residue 'MSE'", §2.8 message shapes).
-    seven = [EXPECTED_MESSAGES[f"AC-{number}"] for number in range(1, 8)]
-    assert len(set(seven)) == 7
-    for i, first in enumerate(seven):
-        for j, second in enumerate(seven):
+    nine = [EXPECTED_MESSAGES[f"AC-{number}"] for number in range(1, 10)]
+    assert len(set(nine)) == 9
+    for i, first in enumerate(nine):
+        for j, second in enumerate(nine):
             if i != j:
                 assert first not in second, (i, j)
 

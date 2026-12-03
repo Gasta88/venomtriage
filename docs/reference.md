@@ -18,7 +18,7 @@ deterministic: identical checkout ⇒ identical stdout and exit code
 | command | flags | behavior |
 |---------|-------|----------|
 | `venomtriage validate --panel PATH` | `--panel` (required) | Runs all three invariant families — composition, disulfides, pdb-chains — over every panel row; **collects all** failures, never fail-fast — sole exception: a row whose **composition** cell fails short-circuits that row's disulfides/pdb-chains cells (they consume the rejected mature chain, so their errors would be derivative noise); other rows still run every cell. |
-| `venomtriage run --offline --panel PATH --out DIR` | `--panel`, `--out` (required), `--offline` (accepted; `run` is offline by construction) | Executes the validate pipeline; on pass, writes the deterministic report under `DIR` (created if absent): `report.md`, `report.json`, `tables/composition.csv`, `tables/disulfides.csv`, `tables/chains.csv`, `tables/adapters.csv`. On any validate error it exits 1 and writes/creates **nothing**. |
+| `venomtriage run --offline --panel PATH --out DIR` | `--panel`, `--out` (required), `--offline` (accepted; `run` is offline by construction) | Executes the validate pipeline; on pass, writes the deterministic report under `DIR` (created if absent): `report.md`, `report.json`, `tables/composition.csv`, `tables/disulfides.csv`, `tables/chains.csv`, `tables/adapters.csv`, plus `tables/sasa.csv` only when the `[structure]` extra is importable (see [§SASA](#sasa)). On any validate error it exits 1 and writes/creates **nothing**. |
 | `venomtriage fetch --panel PATH` | `--panel` (required) | Stub: prints a message, performs no network I/O, and never reads the panel bytes (real fetch deferred to Phase 2+). |
 | `venomtriage --version` | — | Prints `venomtriage 0.1.0`, exit 0. |
 
@@ -56,16 +56,19 @@ per that entry's rule (4)).
 ## Report
 
 `venomtriage run --offline --panel PATH --out DIR` writes six
-deterministic artifacts, creating `DIR/` and `DIR/tables/` if absent:
+deterministic artifacts, creating `DIR/` and `DIR/tables/` if absent.
+When the optional `[structure]` extra is importable it also writes
+`tables/sasa.csv` (seven artifacts); see [§SASA](#sasa).
 
 | artifact | content |
 |----------|---------|
-| `report.md` | header (tool version + limits pointer) → Provenance → Summary → Totals → Reconciliation → Adapters → Tables index |
-| `report.json` | full payload: `tool`, `limits`, `inputs`, `rows`, `totals`, `reconciliation`, `adapters` (`sort_keys=True`, `indent=2`, trailing `\n`) |
+| `report.md` | header (tool version + limits pointer) → Provenance → Summary → Totals → Reconciliation → Adapters → SASA → Tables index |
+| `report.json` | full payload: `tool`, `limits`, `inputs`, `rows`, `totals`, `reconciliation`, `adapters`, `sasa` (`sort_keys=True`, `indent=2`, trailing `\n`) |
 | `tables/composition.csv` | `accession,residue,count` — panel-row order × residue-ascending |
 | `tables/disulfides.csv` | `accession,chain,start,end,kind` (DISULFIDE_SCHEMA columns) — panel-row order × (start, end, kind) |
 | `tables/chains.csv` | `accession,chain,seqres_length,resolved,unresolved,unresolved_positions` — positions `;`-joined, empty cell when none |
 | `tables/adapters.csv` | `adapter,status,detail` — adapter-name ascending |
+| `tables/sasa.csv` | `accession,position,residue,sasa` — **present only** (`[structure]` importable); panel-row order × ascending mature `position`, `sasa` as fixed `.4f` text. Absent when `sasa.status` is `missing` (no header-only file). |
 
 **Provenance header.** Every artifact carries the tool version and the
 SHA256 of every input file the run reads — `panel.tsv` plus each row's
@@ -91,9 +94,46 @@ reconcile is structurally impossible to ship.
 **Adapters are labeled, not implied.** `tables/adapters.csv` enumerates
 the `venomtriage.adapters` submodules (via stdlib `pkgutil`, never a
 hard-coded list) with an explicit `status` and the stub's install-hint
-text. No adapter-derived value appears anywhere in a report; `missing`
-means no result was computed, and absence is never inferred from a
-blank cell. See [limits.md](limits.md).
+text. `missing` means no result was computed, and absence is never
+inferred from a blank cell. The only adapter-derived values a report
+renders are the SASA values in [§SASA](#sasa), and only when `sasa` is
+`present`; every value there carries its backend version and input
+SHA256. See [limits.md](limits.md).
+
+### SASA
+
+Issue-25 renders the optional SASA adapter (issue-24 `compute_sasa`,
+unchanged) with provenance. Collection runs only when `collect_adapters()`
+reports `sasa` `present`; otherwise the section is the `missing` shape.
+
+- **`report.json` `sasa`** — `{status, hint, backend, inputs, rows,
+  per_accession}`. Present: `status: "present"`, `hint: ""`, `backend:
+  {name: "biopython", version: <Bio.__version__>, algorithm:
+  "ShrakeRupley", probe_radius: 1.4, n_points: 100}`, `inputs`: one
+  `{accession, path, sha256}` per panel PDB (path-ascending; SHA256 over
+  the exact committed bytes), `rows`: `{accession, position, residue,
+  sasa}` in panel-row order × ascending mature `position`, and
+  `per_accession`: `{accession, chain, unresolved}` in panel-row order.
+  Missing: `status: "missing"`, `hint` = the install hint, `backend:
+  null`, and `inputs`/`rows`/`per_accession` all `[]`.
+- **`report.md` `## SASA`** — `- status:` line first. Present: `- backend:`,
+  one `- input: <path> <sha256>` per PDB, then a table of
+  `accession | chain | residues | unresolved`. Missing: `- status: missing`
+  and `- reason:` with the install hint.
+- **`tables/sasa.csv`** — written only when `status` is `present`, after
+  `validate_sasa_table(SASA_SCHEMA)` passes. Header `accession,position,
+  residue,sasa`; LF-only; `sasa` as `f"{x:.4f}"`.
+- **Schema gate.** `SASA_SCHEMA` declares `accession` str, `position` int
+  ≥ 1, `residue` in the 20 standard one-letter codes, and `sasa` float ≥ 0
+  and finite.
+  A breach raises `InvariantError` before anything is written.
+- **Isolation.** SASA never enters `totals`, `reconciliation`, or the
+  four core CSV schemas. The C-9 literals (247 / 38 / 19) are unchanged
+  with or without the extra. Unresolved positions are reported in
+  `per_accession`, never as `sasa.csv` rows.
+- **Determinism.** Same committed bytes + same Biopython build ⇒
+  byte-identical outputs. The installed `Bio.__version__` is recorded, so
+  a Biopython change is visible in provenance rather than silent.
 
 ## Data fixtures
 
@@ -369,7 +409,7 @@ selection resolves to `A` against `P60616.fasta` and the P60615 pairing raises
 ### Mutation suite
 
 `tests/test_mutation_suite.py` corrupts one committed fixture per
-invariant — seven mutations, each asserting the specific `InvariantError`
+invariant — nine mutations, each asserting the specific `InvariantError`
 its guard raises. Every test copies fixture bytes into pytest's `tmp_path`
 and mutates **only the copy**; committed fixtures are never modified (DEC-a,
 proved by `tests/test_fixtures.py` staying green). A negative control runs
@@ -385,8 +425,10 @@ not on a broken harness.
 | coordinate mapping | appended ATOM resSeq 37 | `map_residues` | `lies outside the mature chain: position 37 is not in 1..36` |
 | table schema | `count` key dropped, row 0 | `validate_composition_table` | `composition table row 0 missing required column 'count'` |
 | totals reconcile | one count +1 | `check_composition` | `composition sum 37 != mature length 36` |
+| SASA table range | SASA row position 0 | `validate_sasa_table` | `SASA table row 0 column 'position' value 0 outside range (1, None)` |
+| SASA table finite | SASA row `sasa` → NaN | `validate_sasa_table` | `SASA table row 0 column 'sasa' value nan is not finite` |
 
-The seven expected substrings are pairwise distinct (register test in the
+The nine expected substrings are pairwise distinct (register test in the
 same file), satisfying "each mutation must trigger a specific, distinct
 error message".
 
@@ -397,7 +439,11 @@ error message".
 the extra it raises `ModuleNotFoundError` naming `pip install venomtriage[structure]`.
 `predict_mhci()` remains a stub that raises `ModuleNotFoundError`, and the
 `[mhci]` extra is still undefined (MHCflurry arrives in a later phase).
-No SASA value is rendered in reports yet; report rendering is a follow-up issue.
+`backend_provenance()` returns the `{name, version, algorithm, probe_radius,
+n_points}` record shown in [§SASA](#sasa) (issue-25), reading `Bio.__version__`
+at call time and raising the same install hint when the extra is absent.
+`SASA_SCHEMA` and `validate_sasa_table` gate the SASA rows before any write.
+SASA values are rendered in reports only when `[structure]` is installed.
 
 ## Full source layout
 
@@ -420,7 +466,8 @@ src/venomtriage/
     pdb_chains.py         # parse_pdb, verify_chain_identity, select_toxin_chain,
                           # map_residues (SEQRES/ATOM/DBREF fixed-column reader)
   adapters/
-    sasa.py               # compute_sasa  -> implemented behind [structure]; lazy Bio import
+    sasa.py               # compute_sasa  -> implemented behind [structure]; lazy Bio import;
+                          # backend_provenance, SASA_SCHEMA, validate_sasa_table (issue-25)
     mhci.py               # predict_mhci  -> raises ModuleNotFoundError (install hint)
 data/fixtures/
   panel.tsv               # analysis panel: one row per accession
@@ -432,7 +479,7 @@ data/fixtures/
 tests/
   test_smoke.py           # CLI process + import API
   test_fixtures.py        # committed data contract + SHA256 recomputation
-  test_adapters.py        # adapter contract: SASA behind [structure] (missing + installed paths), mhci stub
+  test_adapters.py        # adapter contract: SASA behind [structure] (missing + installed paths), SASA schema/provenance, mhci stub
   test_invariants_parsers.py
   test_invariants_composition.py
   test_invariants_panel.py
@@ -446,8 +493,9 @@ tests/
   test_cli_run.py         # `venomtriage run`
   test_cli_fetch.py       # `venomtriage fetch` + no-network regression pin
   test_mutation_suite.py  # fixture-mutation suite
-  test_report.py          # report Python API
+  test_report.py          # report Python API (missing-mode SASA contract, six artifacts)
   test_report_cli.py      # CLI run artifacts + byte-identical rerun
+  test_report_sasa.py     # installed-path SASA report seams (skips without [structure])
 docs/
   limits.md               # what the tool is NOT
   reference.md            # this file

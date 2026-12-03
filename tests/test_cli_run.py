@@ -27,11 +27,29 @@ def _env_with_src():
     return env
 
 
-def _cli(*args, cwd=REPO_ROOT):
+def _cli(*args, cwd=REPO_ROOT, env=None):
     return subprocess.run(
         [sys.executable, "-m", "venomtriage.cli", *args],
-        capture_output=True, text=True, env=_env_with_src(), cwd=str(cwd),
+        capture_output=True, text=True,
+        env=env if env is not None else _env_with_src(), cwd=str(cwd),
     )
+
+
+def _no_extra_env(tmp_path):
+    """Env with the [structure] extra forced absent (issue-25 AC-6).
+
+    A shadow ``Bio`` package on PYTHONPATH raises ``ModuleNotFoundError``,
+    so the six-artifact contract holds whether or not Biopython is installed.
+    """
+    shadow = tmp_path / "no_extra_shadow" / "Bio"
+    shadow.mkdir(parents=True)
+    (shadow / "__init__.py").write_text(
+        "raise ModuleNotFoundError(\"No module named 'Bio'\", name='Bio')\n",
+        encoding="utf-8",
+    )
+    env = _env_with_src()
+    env["PYTHONPATH"] = str(shadow.parent) + os.pathsep + env["PYTHONPATH"]
+    return env
 
 
 def _broken_panel(tmp_path):
@@ -59,7 +77,10 @@ def _broken_panel(tmp_path):
 
 def test_run_committed_panel_exits_zero_and_writes_report(tmp_path):
     out = tmp_path / "out"
-    result = _cli("run", "--offline", "--panel", PANEL, "--out", str(out))
+    result = _cli(
+        "run", "--offline", "--panel", PANEL, "--out", str(out),
+        env=_no_extra_env(tmp_path),
+    )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "validate: PASS — 4 accessions × 3 families" in result.stdout
     assert "stubbed" not in result.stdout
