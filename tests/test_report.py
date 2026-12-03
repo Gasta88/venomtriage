@@ -12,6 +12,7 @@ functions (`sha256_file`, `collect_adapters`, `build_report`,
 
 import csv
 import hashlib
+import importlib
 import json
 import re
 from pathlib import Path
@@ -165,9 +166,11 @@ def test_collect_adapters_rows_shape():
 
 # ---- write_report (FR-1 first pair, FR-5 byte rules, C-11) -------------------
 
-def test_write_report_emits_six_artifacts(data, tmp_path):
+def test_write_report_emits_six_artifacts(missing_data, tmp_path):
+    # issue-25 AC-6: the six-artifact set is the MISSING-extra contract;
+    # forced missing via the `missing_data` fixture (env-independent).
     out = tmp_path / "out"
-    written = write_report(data, out)
+    written = write_report(missing_data, out)
     assert sorted(p.relative_to(out).as_posix() for p in written) == [
         "report.json",
         "report.md",
@@ -331,7 +334,11 @@ SASA_HINT = (
 )
 
 
-def test_collect_adapters_missing_with_exact_hint_strings():
+def test_collect_adapters_missing_with_exact_hint_strings(monkeypatch):
+    # issue-25 AC-6: forced missing so the pin holds whether or not the
+    # [structure] extra is installed (env-independent, like the other
+    # missing-mode pins in this file).
+    _force_no_extra(monkeypatch)
     rows = collect_adapters()
     assert rows == [
         {"adapter": "mhci", "status": "missing", "detail": MHCI_HINT},
@@ -376,8 +383,8 @@ def test_chains_csv(data, tmp_path):
         assert csv_row[5] == ";".join(str(p) for p in json_row["unresolved"])
 
 
-def test_adapters_csv(data, tmp_path):
-    write_report(data, tmp_path / "out")
+def test_adapters_csv(missing_data, tmp_path):
+    write_report(missing_data, tmp_path / "out")
     rows = _read_csv(tmp_path / "out" / "tables" / "adapters.csv")
     assert rows[0] == ["adapter", "status", "detail"]
     assert [r[0] for r in rows[1:]] == ["mhci", "sasa"]
@@ -394,6 +401,7 @@ MD_SECTIONS = [
     "## Totals",
     "## Reconciliation",
     "## Adapters",
+    "## SASA",
     "## Tables",
 ]
 
@@ -453,13 +461,23 @@ def test_report_md_totals_block(report_md):
     assert f"- unresolved_positions: {derived}" in report_md
 
 
-def test_report_md_adapters_disclaimer(report_md):
-    assert "| adapter | status | detail |" in report_md
+def test_report_md_adapters_block_lists_both_adapters(missing_report_md):
+    assert "| adapter | status | detail |" in missing_report_md
+    assert MHCI_HINT in missing_report_md and SASA_HINT in missing_report_md
+
+
+def test_report_md_adapters_disclaimer_is_status_conditional(monkeypatch, tmp_path):
+    # issue-25 FR-9: the blanket "no adapter-derived value" pin is replaced.
+    # Missing mode keeps the truthful "no result was computed" sentence and
+    # never claims SASA values are present (env-independent: forced missing).
+    _force_no_extra(monkeypatch)
+    write_report(build_report(PANEL, REPO_ROOT), tmp_path / "out")
+    text = (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
     assert (
         "No adapter-derived values are reported; `missing` means no result "
         "was computed."
-    ) in report_md
-    assert MHCI_HINT in report_md and SASA_HINT in report_md
+    ) in text
+    assert "SASA values are adapter-derived" not in text
 
 
 def test_report_md_tables_index(report_md):
@@ -594,3 +612,101 @@ def test_artifacts_free_of_dates_and_out_paths(data, tmp_path):
         assert not DATE_LIKE_RE.search(text), path
         assert str(out) not in text, path
         assert b"\r" not in path.read_bytes(), path
+
+
+# ---- issue-25 S2: SASA section + conditional table (FR-2, FR-5, FR-6) -------
+# Missing-mode tests force the optional extra off (env-independent), so they
+# hold whether or not Biopython is installed in the environment.
+
+def _force_no_extra(monkeypatch):
+    """Make the lazy Biopython import fail (the [structure] extra is absent)."""
+    real_import = importlib.import_module
+
+    def fake_import(name, package=None):
+        if name == "Bio" or name.startswith("Bio."):
+            raise ModuleNotFoundError("No module named 'Bio'", name=name)
+        return real_import(name, package)
+
+    monkeypatch.setattr(importlib, "import_module", fake_import)
+
+
+@pytest.fixture
+def missing_data(monkeypatch):
+    _force_no_extra(monkeypatch)
+    return build_report(PANEL, REPO_ROOT)
+
+
+@pytest.fixture
+def missing_report_md(missing_data, tmp_path):
+    write_report(missing_data, tmp_path / "out")
+    return (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
+
+
+def test_missing_sasa_section_is_exact(missing_data):
+    # FR-6: status missing + the pinned install hint; no rows, no inputs.
+    assert missing_data["sasa"] == {
+        "status": "missing",
+        "hint": SASA_HINT,
+        "backend": None,
+        "inputs": [],
+        "rows": [],
+        "per_accession": [],
+    }
+
+
+def test_missing_mode_writes_exactly_six_artifacts(missing_data, tmp_path):
+    out = tmp_path / "out"
+    written = write_report(missing_data, out)
+    assert sorted(p.relative_to(out).as_posix() for p in written) == [
+        "report.json",
+        "report.md",
+        "tables/adapters.csv",
+        "tables/chains.csv",
+        "tables/composition.csv",
+        "tables/disulfides.csv",
+    ]
+    assert not (out / "tables" / "sasa.csv").exists()
+
+
+def test_missing_mode_report_md_sasa_section(missing_data, tmp_path):
+    write_report(missing_data, tmp_path / "out")
+    text = (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
+    assert "## SASA\n\n- status: missing\n- reason: " + SASA_HINT + "\n" in text
+    assert text.index("## Adapters") < text.index("## SASA") < text.index("## Tables")
+    assert "tables/sasa.csv" not in text
+
+
+def test_missing_mode_report_json_carries_sasa_section(missing_data, tmp_path):
+    write_report(missing_data, tmp_path / "out")
+    parsed = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
+    assert parsed["sasa"]["status"] == "missing"
+    assert parsed["sasa"]["hint"] == SASA_HINT
+
+
+def test_sasa_never_enters_reconciliation_or_totals(missing_data):
+    # FR-5: no SASA check is added and the C-9 literals are unchanged.
+    names = [check["check"] for check in missing_data["reconciliation"]]
+    assert not any("sasa" in name.lower() for name in names)
+    assert missing_data["totals"]["mature_length_sum"] == 247
+    assert missing_data["totals"]["cys_count_sum"] == 38
+    assert missing_data["totals"]["intrachain_bonds"] == 19
+
+
+def test_numpy_missing_under_biopython_classifies_sasa_missing(monkeypatch, tmp_path):
+    # Test Strategy edge case: Biopython importable but NumPy absent ⇒ the
+    # probe and the report classify sasa missing; six artifacts still written.
+    real_import = importlib.import_module
+
+    def fake_import(name, package=None):
+        if name == "Bio" or name.startswith("Bio."):
+            raise ModuleNotFoundError("No module named 'numpy'", name="numpy")
+        return real_import(name, package)
+
+    monkeypatch.setattr(importlib, "import_module", fake_import)
+    data = build_report(PANEL, REPO_ROOT)
+    assert data["sasa"]["status"] == "missing"
+    assert data["sasa"]["hint"] == SASA_HINT
+    out = tmp_path / "out"
+    written = write_report(data, out)
+    assert len(written) == 6
+    assert not (out / "tables" / "sasa.csv").exists()

@@ -12,6 +12,10 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
 ]
 
+[project.optional-dependencies]
+# Optional SASA backend (issue-24). Lazy-imported by adapters/sasa.py only.
+structure = ["biopython>=1.81"]
+
 [project.scripts]
 venomtriage = "venomtriage.cli:main"
 
