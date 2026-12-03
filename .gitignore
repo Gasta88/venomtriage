@@ -1,0 +1,14 @@
+# Build / editable-install artifacts (extdocs issue-1: "keep them out of git")
+build/
+dist/
+*.egg-info/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# issue-7 determinism gate scratch dirs (make determinism)
+.ci-out-a/
+.ci-out-b/

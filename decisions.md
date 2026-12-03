@@ -1,0 +1,168 @@
+# decisions.md
+
+Cross-issue architectural rulings. Read before drafting specs or making design calls
+(AGENTS.md Rule 3). Dated-block format per the spec-driven-workflow skill.
+
+---
+
+## 2026-12-01 — Fixture layout, panel.tsv schema, and manifest location
+
+Issue: 1
+Decision: Protein fixtures live at `data/fixtures/fasta/{ACC}.fasta` and `data/fixtures/pdb/{ACC}.pdb` (named by UniProt accession); the panel is `data/fixtures/panel.tsv` with header row `accession	protein_name	organism	fasta_path	pdb_path` and exactly one data row per accession; provenance lives in `data/fixtures/manifest.json` with per-file `{path, source_url, retrieved (ISO-8601 date), sha256}` plus `pdb_id` for PDB entries. All hashes are SHA256 over the exact committed bytes; `.gitattributes` pins `eol=lf` for `.fasta/.pdb/.tsv/.json`.
+Rationale: Keying by accession makes panel ↔ manifest ↔ files joinable without name ambiguity; hashing committed bytes (not canonicalized content) keeps verification a one-liner in stdlib tests and makes silent corruption structurally impossible (issue-1 Context).
+Alternatives considered: `{ACC}_{PDBID}.pdb` naming (rejected — couples filenames to a value that can change upstream); manifest at repo root (rejected — provenance should travel with the fixtures).
+Scope: `data/fixtures/**`, `tests/test_fixtures.py`, all later issues that consume the panel or add fixtures.
+
+---
+
+## 2026-12-01 — CI lint gate stays stdlib-only (`compileall`), no ruff/flake8
+
+Issue: 1
+Decision: `make lint` runs `python -m compileall -q src tests`; no third-party linter is added to the CI gate.
+Rationale: Constraints are "core must remain stdlib-only" and "CI runs offline on committed fixtures only"; a compile-all gate is zero-dependency, catches syntax-level breakage across the whole tree (the old single-file `py_compile` was a near-noop), and keeps the required gate `make ci` fast and hermetic. Style enforcement can be revisited if it ever earns its install cost.
+Alternatives considered: ruff as lint (rejected for now — extra CI dependency, deferred); keeping the one-file `py_compile` (rejected — vacuous gate).
+Scope: `Makefile`, `.github/workflows/ci.yml`.
+
+---
+
+## 2026-12-01 — Packaging: canonical `setuptools.build_meta` backend, pytest `pythonpath=["src"]`, editable install in CI
+
+Issue: 1
+Decision: (1) `pyproject.toml` build-backend is `setuptools.build_meta` — the previously committed `setuptools.backends._legacy:_Backend` is non-canonical and absent from setuptools 66.1.1 on the dev machine; (2) tests import the src-layout package via `[tool.pytest.ini_options] pythonpath = ["src"]` (no `conftest.py` sys.path hacks); (3) the CI workflow runs `pip install -e .` and `venomtriage --version` before `make ci`, so AC-1/AC-2 are exercised by the required gate.
+Rationale: `setuptools.build_meta` exists in every relevant setuptools version, so installs are deterministic across dev machines and runners; `pythonpath` keeps `make test` runnable without install (fast inner loop) while the CI install step still proves the packaging boundary.
+Alternatives considered: keeping the exotic backend string (rejected — unverifiable, C-1); a root `conftest.py` inserting `src/` into `sys.path` (rejected — hidden magic, breaks under pytest isolation); install-only resolution without `pythonpath` (rejected — slows local iteration).
+Scope: `pyproject.toml`, `.github/workflows/ci.yml`, every later test-adding issue.
+
+---
+
+## 2026-12-01 — PDB fixture selection strictly via UniProt cross-refs
+
+Issue: 1
+Decision: For each panel accession, the PDB entry is chosen from the UniProt entry's own PDB cross-references (first-listed experimental entry; record `pdb_id` + `https://files.rcsb.org/download/{PDBID}.pdb` in the manifest). Protein names/organisms in `panel.tsv` are read from the fetched UniProt entry, never asserted from memory.
+Rationale: The vision's provenance rule ("every number must trace to a hashed input and pinned tool version") extends to fixture *selection*: a deterministic, documented resolution path beats hand-picked PDB IDs that no one can re-derive. The four accessions' toxin-name mapping (α-BTX, α-CTX, κ-BTX, chlorotoxin) was not verifiable offline during spec authorship (issue-1 Risk R-3), so retrieval-time data is authoritative.
+Alternatives considered: hard-coding well-known PDB IDs (rejected — unauditable, drifts from UniProt canonical choice); predicted structures as fallback (rejected for Phase 1; escalate via the three-option protocol if any accession has zero PDB xrefs).
+Scope: `data/fixtures/**` retrieval procedure (issue-1 S2), future fetch-command issue (Phase 2+).
+
+---
+
+## 2026-12-02 — Mature-chain boundary from committed annotation
+
+Issue: 2
+Decision: `resolve_mature(precursor, signal_start)` takes a **0-indexed slice start** equal to the committed `manifest.json` `pdb_to_unp_offset` for each accession; the mature chain is `precursor[pdb_to_unp_offset:]`. This offset is accepted as the UniProt-derived signal-peptide boundary (it equals the 21-residue signal peptide for the two precursors P60615/P01398 and 0 for the two already-mature fixtures P01391/P45639), **gated by an equivalence test** that asserts the sliced mature chain matches the PDB SEQRES mature chain already pinned by `tests/test_fixtures.py::test_pdb_seqres_matches_fasta_at_offset`. If that equivalence ever fails for an accession, upgrade to a dedicated `signal_peptide_end` field fetched from the UniProt `FT SIGNAL` annotation at implementation time and hashed into `manifest.json` (per DEC-a) — never silently reinterpret the offset.
+Rationale: The issue-2 constraint requires mature resolution from "UniProt annotations, not pipeline output"; `pdb_to_unp_offset` is retrieval-time UniProt/PDB-cross-ref data (DEC-d), not a pipeline product, and is the only committed sequence-offset field — so it satisfies the constraint while being verifiable entirely offline. The equivalence test reuses an already-green repo convention (C-3), making off-by-one and boundary-source errors fail loudly instead of silently.
+Alternatives considered: (B) add a dedicated `signal_peptide_end` field now (rejected as the default — needs a live UniProt `FT SIGNAL` fetch this sandbox cannot perform, and duplicates a value the offset already carries); deriving the boundary from a signal-peptide predictor or pipeline output (rejected — violates the "not pipeline output" constraint and breaks determinism).
+Scope: `src/venomtriage/invariants/composition.py` (`resolve_mature`), `data/fixtures/manifest.json` (only if Option B is triggered), and every later invariant slice that resolves precursor→mature (disulfide, physchem, structure).
+
+---
+
+## 2026-12-02 — Disulfide partial/interchain semantics: strict Cys/2 with explicit partial opt-in
+
+Issue: 3
+Decision: `validate_disulfides(mature, annotated_disulfides, *, allow_partial=False)` enforces, for a **non-empty** annotation, `2 × intrachain_bonds + interchain_mature_endpoints == cys_count`. Over-counts, double-used cysteines, self-bonds, non-Cys endpoints and out-of-range endpoints raise `InvariantError` **unconditionally**. An under-count raises in strict mode and becomes an enumerated `unpaired_cys` flag plus `AnnotationConfidence.PARTIAL` **only** when the caller passes `allow_partial=True`. Interchain bonds are always flags, never errors. An **empty** annotation short-circuits to `AnnotationConfidence.ABSENT` and never raises. `AnnotationConfidence` is a `StrEnum` with exactly the three light-spec literals `annotated | partial | absent`.
+Rationale: The light spec's AC-2 ("`InvariantError` if disulfide count ≠ Cys/2") and AC-4/AC-6 ("partial and interchain bonds are features, not errors") are mutually contradictory on a literal reading. Option C is the only reconciliation that keeps both: the equality stays hard by default (so "silent data corruption must be structurally impossible" still holds), interchain bonds close the arithmetic legitimately (a partner outside the chain consumes a cysteine without breaching the count), and tolerating an incomplete framework is an explicit, auditable caller decision that still enumerates every unpaired cysteine — i.e. flagged, never normalized.
+Alternatives considered: (A) equality always wins and partial is reachable only via interchain accounting (rejected — makes AC-4's `allow_partial` path unobservable and cannot express a genuinely unpaired cysteine); (B) flags always win, never raise on a count mismatch (rejected — deletes AC-2 and lets corruption through).
+Scope: `src/venomtriage/invariants/disulfides.py` (the decision table is normative), every `validate_disulfides` caller, and every later slice that consumes `AnnotationConfidence` (physchem, structure, report generation).
+
+---
+
+## 2026-12-02 — Disulfide annotation source: committed PDB SSBOND now, UniProt FT DISULFID for AC-6
+
+Issue: 3
+Decision: `annotated_disulfides` are sourced in two layers. **(1) Now, offline:** `parse_pdb_ssbonds(path, chain)` extracts `SSBOND` connectivity records from the already-committed, SHA256-pinned PDB fixtures, with the chain resolved by `pdb_chain_for_accession` (first `DBREF` naming the accession — DEC-d's first-listed rule). This drives the panel-wide invariant (issue-3 AC-7) and the PDB↔mature numbering bridge. **(2) For AC-6:** the authoritative annotation for the α-cobratoxin `partial` claim is the UniProt `FT DISULFID` feature set, which is **not committed anywhere in the repo**; it must be fetched once at implementation time and committed as `data/fixtures/disulfides.tsv` with a full `manifest.json` provenance record per DEC-a, after which SSBOND becomes the equivalence gate (the DEC-e pattern). Until that fetch happens, AC-6 stays an explicit non-strict `xfail` with a logged blocker.
+Rationale: Measurement on committed bytes shows the light spec's AC-6 cannot be satisfied by the PDB route: 1CTX is **single-chain** (`COMPND CHAIN: A`, `DBREF 1CTX A 1 71 UNP P01391 1 71`) and its five `SSBOND` records pair all ten mature cysteines {3,14,20,26,30,41,45,56,57,62} exactly — so a PDB-driven validator classifies P01391 as `annotated`, not `partial`. PDB numbering does equal mature 1-based numbering for all four fixtures (1CTX/1CHL offset 0; 1KBA 1–66 ↔ UNP 22–87 with offset 21; 1ABT 1–74 with offset 21), which makes SSBOND a legitimate, hash-pinned, offline connectivity source — but a *structure-derived* one, not the *annotation* the light spec means. Reading connectivity records is annotation extraction, not the out-of-scope "PDB structure validation" (no coordinates, distances, occupancies or geometry are ever parsed).
+Alternatives considered: (A) UniProt `FT DISULFID` only (rejected as the immediate source — `rest.uniprot.org` is UNRESOLVED/403 from the sandbox per issue-1 extdocs, so it would block the whole slice on an unavailable fetch); (B) SSBOND only, with AC-6 deleted from the light spec (rejected — silently discards an acceptance criterion and asserts a negative about UniProt data nobody has fetched); (C) special-case P01391 to report `partial` (rejected outright — that is exactly the silent normalization the issue's own constraint forbids).
+Learned: Chain filtering is mandatory, not optional — 1ABT chain B is a *different* accession (P02710, *Torpedo* AChR α-chain) co-crystallized with α-bungarotoxin, and 1KBA lists two DBREF rows (A and B) for one accession. Two fixtures are multi-model NMR (1ABT 4 models, 1CHL 7) but their `SSBOND` records sit in the header before the first `MODEL`, so per-model duplication must be guarded against, not assumed away.
+Scope: `src/venomtriage/invariants/pdb_records.py`, `src/venomtriage/invariants/disulfides.py`, `data/fixtures/**` (only if `disulfides.tsv` is added, per DEC-a), `tests/test_invariants_disulfide_panel.py`, the future UniProt-fetch issue, and every later slice that consumes `AnnotationConfidence`.
+
+---
+
+## 2026-12-02 — Chain identity is strict SEQRES==mature equality, established by scan, never by letter/ID
+
+Issue: 4
+Decision: `verify_chain_identity(pdb_chain_seq, mature_seq)` requires **exact string equality** (uppercase one-letter codes, no normalization, no containment, no similarity threshold); any deviation raises `InvariantError` naming lengths and first divergence index. `select_toxin_chain(path, mature_seq)` finds the chain by **scanning all parsed SEQRES chains** for that equality — chain letters, PDB IDs and DBREF annotations are never inputs to the identity decision (DBREF may only cross-check a result, and ambiguity resolves via DEC-d's first-listed rule only when DBREF names the same accession for the colliding chains, logged as a finding).
+Rationale: The light spec makes identity an invariant — "sequence match required, not assumed" — and the motivating failure (1YI7 is a *Clostridium* xylosidase, not α-bungarotoxin) is exactly the class that containment/threshold semantics would let through. SEQRES is the deposited full chain, so equality is the honest contract; strict-by-default with explicit, auditable relaxation is the DEC-f posture.
+Alternatives considered: (B) contiguous-subsequence containment (rejected — accepts mutant/partial constructs as identity); (C) percent-identity threshold (rejected — non-deterministic intent, magic number).
+Scope: `src/venomtriage/invariants/pdb_chains.py`, every later issue that selects or trusts a PDB chain (structure metrics, SASA adapters, report generation) must consume `select_toxin_chain`/`verify_chain_identity` rather than hard-coded chain letters.
+
+---
+
+## 2026-12-02 — Residue numbering bridge: SEQRES-anchored, per-residue identity-verified
+
+Issue: 4
+Decision: `map_residues(path, mature_seq)` maps ATOM residues via **`mature_pos = resSeq − seqres_first + 1`**, where `seqres_first` is the matched chain's first SEQRES seqNum read from the file (canonical PDB rule: ATOM resSeq ≡ SEQRES seqNum; the formula is convention-agnostic because it re-anchors on the file's own numbering). Every mapped residue is **verified** against the mature sequence (three-letter→one-letter via the module's `THREE_TO_ONE`; out-of-range or identity contradiction raises `InvariantError` — resolved residues must be ⊆ mature). Multi-model repeats dedupe by resSeq (cross-model resName conflict raises); altLoc not in `(' ', 'A')` is skipped; non-blank insertion codes raise; unknown residue names (MSE/UNK/…) raise; HETATM/coordinates are never parsed. A chain with zero ATOM records yields an empty numbering map and **all positions unresolved — reported, not raised**.
+Rationale: Trusting DBREF/`pdb_to_unp_offset` arithmetic without verification would *assume* the very bridge the issue exists to prove (same failure mode as the 1YI7 audit finding); best-fit alignment search can silently mis-align. Anchoring on SEQRES and confirming every residue makes a wrong shift structurally loud. Reporting (not raising) on gaps matches the light-spec goal "report unresolved positions" and DEC-f's flags-never-repair rule.
+Alternatives considered: (B) DBREF-offset trust (rejected — unverified assumption); (C) shift-search alignment (rejected — silent mis-alignment risk).
+Scope: `src/venomtriage/invariants/pdb_chains.py` (`map_residues`), and every later structure-consuming slice (SASA adapters, disulfide↔structure cross-checks, report generation) which must take mature positions from `ResidueMap.numbering`, never raw PDB resSeq.
+
+---
+
+## 2026-12-02 — Non-panel structure fixtures live in `data/fixtures/structures/` with a manifest `structures` array
+
+Issue: 4
+Decision: PDB entries used as **test cases rather than accession-keyed protein fixtures** (2QC1 = α-bungarotoxin in an AChR complex; 1YI7 = permanent wrong-PDB negative) are committed at `data/fixtures/structures/{PDBID}.pdb` and recorded in a new top-level `manifest.json` array `"structures"` with DEC-a's per-file provenance shape `{path, pdb_id, source_url, retrieved, sha256}` plus a `purpose` field. `schema_version` stays `"1"` (additive change); `panel.tsv` and the `fixtures` array are untouched — one row per accession (DEC-a) cannot host a second PDB for P60615 or a non-venom entry.
+Rationale: `tests/test_fixtures.py::test_manifest_covers_all_fixture_paths` globs `data/fixtures/pdb/*.pdb` and asserts exact manifest equality, and `test_manifest_fields_wellformed` asserts each `fixtures[]` path stem == accession — placing 2QC1/1YI7 in `pdb/` would break two green tests and violate DEC-a naming; synthesizing bytes in tests would violate "never fabricate fixtures" (issue-1 extdocs) and destroy the permanent-regression value of the real 1YI7. A separate directory + array keeps every committed byte hashed and auditable while leaving the panel contract intact.
+Alternatives considered: (B) `pdb/` + edit `test_fixtures.py` (rejected — churns a green contract test for data that isn't accession-keyed); (C) no committed fixtures, hand-built bytes only (rejected — the 1YI7 case must stay a *real* wrong-PDB, per the light spec's "permanent test" constraint).
+Scope: `data/fixtures/structures/**`, `data/fixtures/manifest.json`, `tests/test_invariants_structure_panel.py`, and every later issue that adds complex/negative structure fixtures — do not extend the `pdb/` glob; `test_fixtures.py` stays unmodified.
+
+---
+
+## 2026-12-02 — 2QC1's toxin is the P60616 isoform: keep DEC-h strict, select against the correct mature chain
+
+Issue: 4
+Decision: The fetched `2QC1.pdb` contradicts the light spec's implicit premise that its
+toxin chain is the panel's P60615 α-bungarotoxin. Evidence (fetched 2026-12-02,
+`https://files.rcsb.org/download/2QC1.pdb`): chain A SEQRES is 74 residues differing
+from `resolve_mature(P60615, 21)` at exactly one position — mature position 31,
+`A` (P60615) vs `V` (2QC1) — and its `DBREF  2QC1 A    1    74  UNP    P60616
+NXL1V_BUNMU     22     95` names **P60616 = "Alpha-bungarotoxin isoform V31"**; chain B
+is the mouse AChR α-subunit (P04756). Ruling: **DEC-h strict equality is NOT relaxed.**
+AC-4 ("2QC1 chain selection resolves to the correct toxin chain") is satisfied on the
+named entry with the *correct* mature chain: `select_toxin_chain(2QC1.pdb,
+resolve_mature(parse_fasta(P60616.fasta), 21)) == "A"` and never `"B"`, with
+`P60616.fasta` committed under `data/fixtures/structures/` and provenance-recorded in
+the manifest `structures` array (UniProt-derived mature boundary FT SIGNAL 1..21 /
+CHAIN 22..95, i.e. the same 0-indexed offset 21 as P60615, gated by the DEC-e-style
+equivalence `P60616 precursor[21:] == 2QC1 chain A SEQRES`, verified true at fetch time).
+The P60615-vs-2QC1 rejection becomes a **permanent strict-identity test**: selecting the
+panel mature chain against 2QC1 raises `InvariantError` — a near-identical isoform in an
+entry titled "…BOUND TO ALPHA-BUNGAROTOXIN" must not be accepted by sequence-identity
+assumption. Verified alternatives that *do* carry the exact P60615 mature chain in a
+complex (1HC9 chain B, 8DA1 chain I, 6UWZ chains F+G) are recorded here as evidence only;
+no extra structure fixture is committed for them.
+Rationale: The light spec's own constraint is "chain identity is an invariant: sequence
+match required, not assumed" — 2QC1 is a second, independent instance of the 1YI7 error
+class (right-looking structure, wrong sequence), so relaxing equality to make the
+positive case pass would delete the invariant the issue exists to enforce. Substituting
+another PDB ID would abandon the entry the acceptance criterion names. Option C keeps
+both the letter of DEC-h and the substance of AC-4, and every expected value stays
+traceable to committed, provenance-pinned bytes.
+Alternatives considered: (A) relax DEC-h to containment/percent-identity or add an
+`allow_variant` opt-in (rejected — 98.6% identity is precisely what a threshold admits;
+DEC-h's stated rationale names this class); (B) substitute 1HC9/8DA1/6UWZ as "the" AC-4
+complex (rejected as the primary route — the light spec names 2QC1, and its isoform
+finding is more valuable as a permanent negative than as a swapped-out positive);
+(C) hard-code the P60616 mature sequence as a test literal (rejected — unauditable;
+DEC-a requires fetched annotation to be committed and hashed).
+Scope: `data/fixtures/structures/**`, `data/fixtures/manifest.json` (`structures` array),
+`tests/test_invariants_structure_panel.py`, and every later structure-consuming slice
+(SASA, physchem, report) that resolves a PDB chain to an accession.
+
+---
+
+## 2026-12-02 — CLI orchestration contract: collect-all validate, NOTE-vs-error split, declarative `--out`
+
+Issue: 5
+Decision: The CLI orchestrates the three invariant families through one pure production function, `venomtriage.pipeline.validate_panel(panel_path, repo_root) -> ValidationResult(checked, errors, notes)`, and `cli.py` maps it to exit codes. Normative rules: **(1) collect-all** — every (panel-row × family) cell runs; each `InvariantError` becomes one line `validate: ERROR — {accession}: {family}: {detail}` in panel-row order; the exit code is 1 iff `errors` is non-empty (never fail-fast). **Sole exception — composition short-circuit:** a row whose **composition** cell fails does *not* run its downstream cells (disulfides, pdb-chains) — those families consume exactly the mature chain composition just rejected, so their failures would be derivative noise, not independent findings; that row reports only the composition error, while all other rows run every cell (rows are never short-circuited) and `ValidationResult.checked` counts cells actually run. **(2) NOTE-vs-error split** — `map_residues` unresolved positions are `notes`, exit-code-neutral, per DEC-i "reported, not raised"; the panel fixtures' unresolved counts are deliberately **not** pinned to zero anywhere in the repo, so no consumer may treat gaps as failure. **(3) empty panel is an error** — a header-only panel exits 1 ("refusing silent pass", per the provenance policy). **(4) `run --out` is declarative** — `run` validates, prints a stub-report line naming the out dir, and writes/creates **nothing** until the report slice owns that contract; a validate failure means the stub line is absent. **(5) `fetch` is a print-only stub** that never reads the panel bytes (rc 0 even for a nonexistent path) so the real-fetch slice owns all panel/cache semantics. **(6) preserved CLI contracts** — `--version` → rc 0; no-args → rc 1 with the legacy `Usage:` line on **stdout** (argparse's stderr/rc-2 default applies only to invalid flags/subcommands).
+Rationale: AC-1's "specific errors" (plural) plus CI ergonomics demand the full breach list in one run; the NOTE split is the only reading consistent with DEC-i and with the tests' deliberate non-assertion of `unresolved == ()` (issue-4 panel tests); a vacuous pass on an empty panel is the silent-corruption antipattern the repo forbids; and `--out`/`fetch` minimalism keeps the out-of-scope slices (report generation, network fetch) from inheriting half-implemented contracts.
+Alternatives considered: fail-fast validate (rejected — hides downstream errors, forces repeated CI runs); `run` creating the out dir (rejected — side effect without a consumer, pre-implements the report slice); `fetch` parsing the panel to "look real" (rejected — couples the stub to DEC-a data it must not touch); reusing argparse's usage-on-stderr for no-args (rejected — breaks the pinned `tests/test_smoke.py` stdout contract).
+Scope: `src/venomtriage/cli.py`, `src/venomtriage/pipeline.py`, README Commands section, the issue-5 test seams R/S/T, and every later caller of `validate_panel` — the report-generation slice (consumes `ValidationResult` + owns `--out` writes) and the real-fetch slice (replaces the stub, must keep exit-code semantics).
+
+---
+
+## 2026-12-03 — Mutation-suite chain selection: `_reference_chain` scope
+
+Issue: 6
+Decision: In `tests/test_mutation_suite.py`, `_reference_chain(pdb_path, fasta_path, offset)` supplies the derived reference chain for **AC-1 (FASTA-truncation → `verify_chain_identity`)** and the **unmutated negative control only**. AC-3 (disulfide mutation) resolves its SSBOND chain independently via `pdb_chain_for_accession(committed PDB, "P45639")` per DEC-g; `_reference_chain` is never used to supply AC-3's SSBOND chain. Both chains stay derived — `select_toxin_chain` for identity, `pdb_chain_for_accession` for SSBOND — never hard-coded (DEC-h).
+Rationale: DEC-g binds the SSBOND chain to the DBREF-resolved accession chain (`pdb_chain_for_accession`), while DEC-h binds toxin identity to `select_toxin_chain`. AC-1 needs the identity-selected reference chain; AC-3 needs the SSBOND chain from the same PDB. Conflating the two (describing one helper as "shared by AC-1, AC-3, and the negative control") is the consistency defect `@spec-conflict-checker` repeatedly flags after the automated turns.
+Alternatives considered: (A) reuse `_reference_chain` for AC-3 (rejected — contradicts DEC-g's DBREF-resolved SSBOND chain and reintroduces assumed-chain semantics); (B) inline the derivation per test and drop the helper (rejected — duplicates logic and invites drift).
+Scope: `tests/test_mutation_suite.py`, `specs/issue-6-spec.md` (mutation matrix + `_reference_chain` helper description), and only the issue-6 mutation-suite slice.
