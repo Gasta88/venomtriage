@@ -56,7 +56,45 @@ Environment note (Risk R-5): this session's sandbox **has** `python3` 3.11.2 + p
       Evidence: `python -m pytest tests/test_mutation_suite.py -v` → **9 passed in 0.10s** (`test_ac6_table_schema_missing_column_raises` PASSED asserting `composition table row 0 missing required column 'count'` from test-local Counter rows; `test_distinctness_register` PASSED — seven AC substrings pairwise distinct and mutually non-containing, static, no code under test).
 - [x] S6: AC-8 adapter pins in `tests/test_adapters.py` — 2 exact-hint-text raises + 2 AST import-graph scans; existing 2 tests untouched. Verify: `pytest tests/test_adapters.py -v` → 6 passed.
       Evidence: `python -m pytest tests/test_adapters.py -v` → **6 passed in 0.04s** (existing `test_sasa_stub_raises_modulenotfound`/`test_mhci_stub_raises_modulenotfound` unmodified and green; new `test_sasa_stub_hint_names_structure_extra` / `test_mhci_stub_hint_names_mhci_extra` pin `pip install venomtriage[structure]` / `[mhci]` verbatim; `test_sasa_stub_imports_no_heavy_dependencies` / `test_mhci_stub_imports_no_heavy_dependencies` AST-scan `ast.Import`/`ast.ImportFrom` roots against {freesasa, Bio, biopython, tensorflow, mhcflurry} — R-4: nodes only, never raw text).
-- [ ] S7: AC-9 `test_make_ci_green` gate pin + README (Layout-tree line + "Mutation suite" paragraph). Verify: `make ci` fully green.
+- [x] S7: AC-9 `test_make_ci_green` gate pin + README (Layout-tree line + "Mutation suite" paragraph). Verify: `make ci` fully green.
+      Evidence: `time make ci` → **244 passed in 5.19s** (pytest) + `compileall -q src tests` rc 0; **5.71s wall** vs issue-5 baseline ~4.85s, guardrail < 2 min. Gate test `test_make_ci_green` PASSED: subprocess `compileall -q src tests` rc 0 **and** `pytest --collect-only -q tests/test_mutation_suite.py tests/test_adapters.py` rc 0 with `tests/test_mutation_suite.py` listed in stdout (self-run excluded — no recursion, findings §2.10 idiom). README: Layout-tree line `test_mutation_suite.py # seam V: fixture-mutation suite (issue-6)` + "### Mutation suite (issue-6)" subsection (7-mutation matrix + tmp_path-only rule) added under the Invariant layer section.
+
+### Focused + integration runs (final)
+
+- `python -m pytest tests/test_mutation_suite.py tests/test_adapters.py -v` → **16 passed** (10 seam-V + 6 seam-C).
+- `python -m pytest tests/ -q` → **244 passed** = prior **230 green unmodified** (findings §2.11 baseline) + 14 new; `tests/test_fixtures.py` green unmodified → committed fixture bytes untouched (DEC-a hermeticity).
+- Coverage (repo stdlib `sys.settrace` idiom, harness `/tmp/opencode/cov_issue6.py`, no pytest-cov): `tests/test_mutation_suite.py` **123/127 = 96.9%**, `tests/test_adapters.py` **32/35 = 91.4%** — both ≥ 80%. Missed lines are function-docstring evaluation artifacts (CPython emits no trace event for no-op constant expressions) and the AST-scan `Import`/`ImportFrom` branch bodies, unreachable by design because the stubs import nothing (findings §2.7) — they fire precisely if a heavy import ever creeps in. All 10 test functions of the mutation suite and all 6 adapter tests execute; 7/7 raise paths + 2/2 stubs exercised = 100% of the mutation matrix.
+- DEC-m scope check: `_reference_chain` referenced only in AC-1 (line 148) + negative control (line 171) — `grep -n "_reference_chain" tests/test_mutation_suite.py`; AC-3 uses `pdb_chain_for_accession` + `parse_pdb_ssbonds` only.
+- Untouched-path check: `git diff --stat HEAD -- data/fixtures Makefile pyproject.toml .github src tests/test_smoke.py tests/test_fixtures.py tests/test_pipeline.py` → empty (`.github/workflows/ci.yml` presence re-confirmed via `find .github -type f`).
+- No-new-deps / no-network check: new tests import only `ast`, `json`, `re`, `subprocess`, `sys`, `collections.Counter`, `pathlib`, `pytest`, `venomtriage.*` (NFR); `subprocess` used solely for local `compileall`/`--collect-only`.
+
+## Test Cycles
+
+| Sub-task | Run | Result | Failures fixed |
+|----------|-----|--------|----------------|
+| gate (pre-S1) | pytest tests/ -q | 230 passed in 4.73s (baseline re-verified, R-5) | — |
+| S1 | pytest tests/test_mutation_suite.py -v | 2 passed | — |
+| S2 | pytest tests/test_mutation_suite.py -v | 4 passed | — |
+| S3 | pytest tests/test_mutation_suite.py -v | 5 passed | — |
+| S4 | pytest tests/test_mutation_suite.py -v | 7 passed | — |
+| S5 | pytest tests/test_mutation_suite.py -v | 9 passed | — |
+| S6 | pytest tests/test_adapters.py -v | 6 passed | — |
+| S7 | pytest tests/test_mutation_suite.py -v | 10 passed | — |
+| S7 | time make ci | 244 passed, compileall OK, 5.71s wall | — |
+
+No red→green iterations were needed within slices because the invariant modules under test are frozen green contracts (findings §2.11) and every expected literal was pre-verified against module source (§2.8 reads) and fixture bytes (§2.9 reads) before writing each test; each run was watched per the red-green rule (unwatched pass = no evidence).
+
+## Definition of Done gate (implementation-time evidence)
+
+- [x] **AC-1…AC-9** — S1 (AC-1 + FR-9 control), S2 (AC-2/AC-7), S3 (AC-3), S4 (AC-4/AC-5), S5 (AC-6 + FR-12), S6 (AC-8), S7 (AC-9) — all green per slice evidence above.
+- [x] **Coverage ≥ 80% changed files** — stdlib-trace: `test_mutation_suite.py` 96.9%, `test_adapters.py` 91.4%; 7/7 raise paths + 2/2 stubs executed (see Focused + integration runs).
+- [x] **Integration green** — `make ci` → 244 passed + compileall OK; prior 230 tests green **unmodified**; `.github/workflows/ci.yml` exists (path confirmed via `find .github` this session), declares single CI step `make ci` (findings §2.3), touched by no sub-task (`git diff` clean) → unchanged-and-green.
+- [x] **API docs** — README Layout-tree line + "Mutation suite (issue-6)" paragraph (S7); Adapters section unchanged (already correct, findings §2.2).
+- [x] **No perf regression** — `make ci` 5.71s wall vs issue-5 baseline ~4.85s; guardrail < 2 min; new tests are in-process `tmp_path` copies of ≤ 400 KB fixtures.
+- [x] **Distinctness gate (FR-12)** — `test_distinctness_register` green: seven substrings pairwise distinct + mutually non-containing.
+- [x] **Blocker gate recorded** — #2/#3/#4 satisfied (spec Blocked-by table; findings §2.11) and re-verified live this session: 230-test baseline green before red-green.
+- [x] **Post-Phase-6 decision check** — no new cross-issue judgment surfaced: chain-derivation scope ruled by DEC-m (held — grep evidence above); ATOM-append route was the spec's primary route (R-3 fallback not needed); no `decisions.md` addition. Engram unavailable in sandbox → this file is the record (AGENTS.md Rule 9 fallback).
+- [ ] **Code review approved** — downstream review phase (`/review-code` / letsgo review loop); all implementer-embedded checks green (DEC-m scope, fixtures byte-untouched, protected tests unmodified, no new deps, no network use). Not checkable by the implementer — deliberately left unchecked per Rule 6 honesty.
 
 ## Errors
 
