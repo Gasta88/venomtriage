@@ -11,6 +11,7 @@ Chain identity and numbering come from ``select_toxin_chain`` and
 """
 
 import importlib
+import math
 from typing import NamedTuple
 
 from venomtriage.errors import InvariantError
@@ -76,6 +77,11 @@ def validate_sasa_table(rows, schema=SASA_SCHEMA):
                 )
         for column, allowed in schema["ranges"].items():
             value = row[column]
+            if isinstance(value, float) and not math.isfinite(value):
+                raise InvariantError(
+                    f"SASA table row {index} column {column!r} value "
+                    f"{value!r} is not finite"
+                )
             if allowed is None:
                 continue
             if isinstance(allowed, frozenset):

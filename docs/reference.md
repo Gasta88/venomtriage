@@ -124,7 +124,8 @@ reports `sasa` `present`; otherwise the section is the `missing` shape.
   `validate_sasa_table(SASA_SCHEMA)` passes. Header `accession,position,
   residue,sasa`; LF-only; `sasa` as `f"{x:.4f}"`.
 - **Schema gate.** `SASA_SCHEMA` declares `accession` str, `position` int
-  ≥ 1, `residue` in the 20 standard one-letter codes, and `sasa` float ≥ 0.
+  ≥ 1, `residue` in the 20 standard one-letter codes, and `sasa` float ≥ 0
+  and finite.
   A breach raises `InvariantError` before anything is written.
 - **Isolation.** SASA never enters `totals`, `reconciliation`, or the
   four core CSV schemas. The C-9 literals (247 / 38 / 19) are unchanged
@@ -408,7 +409,7 @@ selection resolves to `A` against `P60616.fasta` and the P60615 pairing raises
 ### Mutation suite
 
 `tests/test_mutation_suite.py` corrupts one committed fixture per
-invariant — eight mutations, each asserting the specific `InvariantError`
+invariant — nine mutations, each asserting the specific `InvariantError`
 its guard raises. Every test copies fixture bytes into pytest's `tmp_path`
 and mutates **only the copy**; committed fixtures are never modified (DEC-a,
 proved by `tests/test_fixtures.py` staying green). A negative control runs
@@ -425,8 +426,9 @@ not on a broken harness.
 | table schema | `count` key dropped, row 0 | `validate_composition_table` | `composition table row 0 missing required column 'count'` |
 | totals reconcile | one count +1 | `check_composition` | `composition sum 37 != mature length 36` |
 | SASA table range | SASA row position 0 | `validate_sasa_table` | `SASA table row 0 column 'position' value 0 outside range (1, None)` |
+| SASA table finite | SASA row `sasa` → NaN | `validate_sasa_table` | `SASA table row 0 column 'sasa' value nan is not finite` |
 
-The eight expected substrings are pairwise distinct (register test in the
+The nine expected substrings are pairwise distinct (register test in the
 same file), satisfying "each mutation must trigger a specific, distinct
 error message".
 

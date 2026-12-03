@@ -84,6 +84,7 @@ EXPECTED_MESSAGES = {
     "AC-8": (
         "SASA table row 0 column 'position' value 0 outside range (1, None)"
     ),
+    "AC-9": "SASA table row 0 column 'sasa' value nan is not finite",
 }
 
 
@@ -312,19 +313,35 @@ def test_sasa_table_position_out_of_range_raises():
         validate_sasa_table([row])
 
 
+def test_sasa_table_non_finite_sasa_raises():
+    # A well-formed SASA row with `sasa` corrupted to NaN — a float that
+    # passes the type check and evades the `sasa < 0` comparison — must be
+    # rejected by the finite guard before the range comparisons (sasa.py).
+    row = {
+        "accession": "P60615",
+        "position": 1,
+        "residue": "I",
+        "sasa": float("nan"),
+    }
+    with pytest.raises(
+        InvariantError, match=re.escape(EXPECTED_MESSAGES["AC-9"])
+    ):
+        validate_sasa_table([row])
+
+
 # ---- FR-12: distinctness register (static, no code under test) -----------------
 
 def test_distinctness_register():
     # "Each mutation must trigger a specific, distinct error message"
-    # (findings §1 Constraints): the eight expected substrings are pairwise
+    # (findings §1 Constraints): the nine expected substrings are pairwise
     # distinct AND mutually non-containment, so no mutation can satisfy
     # another's match= (AC-2 vs AC-4 edge case: one-letter FASTA-side
     # "unknown residue 'X' at index 0" vs three-letter SEQRES-side
     # "unknown residue 'MSE'", §2.8 message shapes).
-    eight = [EXPECTED_MESSAGES[f"AC-{number}"] for number in range(1, 9)]
-    assert len(set(eight)) == 8
-    for i, first in enumerate(eight):
-        for j, second in enumerate(eight):
+    nine = [EXPECTED_MESSAGES[f"AC-{number}"] for number in range(1, 10)]
+    assert len(set(nine)) == 9
+    for i, first in enumerate(nine):
+        for j, second in enumerate(nine):
             if i != j:
                 assert first not in second, (i, j)
 

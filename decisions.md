@@ -214,3 +214,17 @@ Rationale: AGENTS.md "Testing conventions" requires a mutation case for every ad
 Alternatives considered: (A) add the SASA case only to `tests/test_adapters.py` (rejected — that is the existing coverage the finding says is insufficient, and AGENTS.md points at the mutation suite); (B) replace an existing AC case (rejected — would drop issue-6 coverage); (C) key the new message outside `EXPECTED_MESSAGES` (rejected — breaks the uniform register mechanism).
 
 Scope: `tests/test_mutation_suite.py` (`EXPECTED_MESSAGES`, the new test, `test_distinctness_register`) and `docs/reference.md` §Mutation suite. No production code, fixtures, or required CI dependency change.
+
+---
+
+## 2026-12-03 — SASA finite guard and ninth mutation case
+
+Issue: 25
+
+Decision: `validate_sasa_table` rejects a non-finite `float` (`math.isfinite` false) in any ranged column before the range comparisons, raising `InvariantError` `SASA table row {index} column {column!r} value {value!r} is not finite`. A ninth mutation case, `test_sasa_table_non_finite_sasa_raises`, corrupts a test-local SASA row's `sasa` to `float("nan")` and asserts that message; `EXPECTED_MESSAGES["AC-9"]`, `test_distinctness_register` (range(1, 10), nine entries), and `docs/reference.md` §SASA/§Mutation suite move from eight to nine. The case stays on the stdlib `validate_sasa_table` path (no Biopython import), so it runs in the required no-extra CI job.
+
+Rationale: `NaN` is a `float`, passes the type check, and evades both `value < low` and `value > high` because every comparison with `NaN` is false; without a finite guard a non-finite SASA value would slip past the schema gate and into `tables/sasa.csv`. AGENTS.md "Testing conventions" requires a mutation case for every added guard, and the distinctness register is the single source of mutation coverage.
+
+Alternatives considered: (A) rely on `sasa < low`/`sasa > high` alone (rejected — `NaN` comparisons are false, so it passes); (B) reject non-finite only for `sasa` (rejected — the guard is schema-range generic and also protects any future float range column); (C) add the case only to `tests/test_adapters.py` (rejected — AGENTS.md points at the mutation suite, and the register would miss it).
+
+Scope: `src/venomtriage/adapters/sasa.py` (`import math`, finite check in `validate_sasa_table`), `tests/test_mutation_suite.py` (`EXPECTED_MESSAGES["AC-9"]`, the new test, `test_distinctness_register`), `docs/reference.md` §SASA schema gate and §Mutation suite. No fixtures or required CI dependency change.
