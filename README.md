@@ -10,7 +10,7 @@ optional adapters and are Phase 2+).
 ```bash
 pip install -e .          # editable install (src-layout, setuptools.build_meta)
 venomtriage --version     # -> venomtriage 0.1.0
-make ci                   # the single required gate: pytest + compileall lint
+make ci                   # the single required gate: pytest + compileall lint + determinism diff
 ```
 
 `make ci` runs offline against committed fixtures only — no network, no extra tools.
@@ -30,7 +30,7 @@ deterministic: identical checkout ⇒ identical stdout and exit code
 | command | flags | behavior |
 |---------|-------|----------|
 | `venomtriage validate --panel PATH` | `--panel` (required) | Runs all three invariant families — composition, disulfides, pdb-chains — over every panel row; **collects all** failures, never fail-fast (D-1) — sole exception: a row whose **composition** cell fails short-circuits that row's disulfides/pdb-chains cells (they consume the rejected mature chain, so their errors would be derivative noise); other rows still run every cell. |
-| `venomtriage run --offline --panel PATH --out DIR` | `--panel`, `--out` (required), `--offline` (accepted; `run` is offline by construction) | Executes the validate pipeline, then prints a stub-report notice. `--out` is **declarative**: no files are written and no directories created — report generation is a separate slice. |
+| `venomtriage run --offline --panel PATH --out DIR` | `--panel`, `--out` (required), `--offline` (accepted; `run` is offline by construction) | Executes the validate pipeline; on pass, writes the deterministic report under `DIR` (created if absent): `report.md`, `report.json`, `tables/composition.csv`, `tables/disulfides.csv`, `tables/chains.csv`, `tables/adapters.csv`. On any validate error it exits 1 and writes/creates **nothing**. See [Report](#report). |
 | `venomtriage fetch --panel PATH` | `--panel` (required) | Stub: prints a message, performs no network I/O, and never reads the panel bytes (real fetch deferred to Phase 2+). |
 | `venomtriage --version` | — | Prints `venomtriage 0.1.0`, exit 0. |
 
@@ -50,8 +50,8 @@ validate: ERROR — {accession}: {family}: {InvariantError message}
 validate: NOTE — {accession}: pdb-chains: {n} unresolved mature positions: {…}
 validate: FAIL — {n} error(s)
 validate: ERROR — panel not found: {path}
-run: report generation is stubbed — no files written to {out} (report is a separate slice)
-run: FAILED — validate errors; report stub not reached
+run: wrote report — {out}/report.md, {out}/report.json, {out}/tables/*.csv
+run: FAILED — validate errors; no report written
 fetch: stub — no network performed (real fetch deferred to Phase 2+) — panel: {path}
 Usage: venomtriage [--version] <command>
 ```
@@ -60,9 +60,52 @@ Usage: venomtriage [--version] <command>
 affect the exit code. An empty panel (header but zero data rows) is an
 error, never a silent pass. The Python API behind the CLI is
 `venomtriage.pipeline.validate_panel(panel_path, repo_root) ->
-ValidationResult(checked, errors, notes)` — the same contract the report and
-fetch slices will consume (see `decisions.md`, 2026-12-02 CLI orchestration
-entry).
+ValidationResult(checked, errors, notes)` — the gate the report slice
+consumes before writing (see `decisions.md`, 2026-12-02 CLI orchestration
+entry; the `--out` write contract transferred to `venomtriage.report`
+per that entry's rule (4)).
+
+## Report
+
+`venomtriage run --offline --panel PATH --out DIR` (issue-7) writes six
+deterministic artifacts, creating `DIR/` and `DIR/tables/` if absent:
+
+| artifact | content |
+|----------|---------|
+| `report.md` | header (tool version + limits pointer) → Provenance → Summary → Totals → Reconciliation → Adapters → Tables index |
+| `report.json` | full payload: `tool`, `limits`, `inputs`, `rows`, `totals`, `reconciliation`, `adapters` (`sort_keys=True`, `indent=2`, trailing `\n`) |
+| `tables/composition.csv` | `accession,residue,count` — panel-row order × residue-ascending |
+| `tables/disulfides.csv` | `accession,chain,start,end,kind` (DISULFIDE_SCHEMA columns) — panel-row order × (start, end, kind) |
+| `tables/chains.csv` | `accession,chain,seqres_length,resolved,unresolved,unresolved_positions` — positions `;`-joined, empty cell when none |
+| `tables/adapters.csv` | `adapter,status,detail` — adapter-name ascending |
+
+**Provenance header.** Every artifact carries the tool version and the
+SHA256 of every input file the run reads — `panel.tsv` plus each row's
+`fasta_path`/`pdb_path` — computed at report time over the exact bytes
+read (the manifest's literals are an independent test oracle, not the
+source), listed path-ascending.
+
+**Determinism rules.** No timestamps or dates anywhere in artifacts; no
+`--out` path in any artifact content; input files named by their path
+*as given*; JSON key-sorted; CSVs written with `lineterminator="\n"`
+(LF-only); iteration order = panel-row order × fixed section order.
+Two identical invocations into different directories produce
+byte-identical files — `make determinism` runs the CLI twice and
+`diff -r`s the outputs as part of `make ci`.
+
+**Reconciliation (invariant #7).** The builder states per-accession and
+grand totals (mature length, composition counts, bond counts,
+resolved/unresolved positions) and re-derives every stated total from
+the same row data the tables serialize. Any mismatch raises
+`InvariantError` **before** anything is written — a report that cannot
+reconcile is structurally impossible to ship.
+
+**Adapters are labeled, not implied.** `tables/adapters.csv` enumerates
+the `venomtriage.adapters` submodules (via stdlib `pkgutil`, never a
+hard-coded list) with an explicit `status` and the stub's install-hint
+text. No adapter-derived value appears anywhere in a report; `missing`
+means no result was computed, and absence is never inferred from a
+blank cell. See [docs/limits.md](docs/limits.md).
 
 ## Layout
 
@@ -71,6 +114,7 @@ src/venomtriage/
   cli.py                  # console entry point (venomtriage = venomtriage.cli:main)
                           # argparse: validate / run / fetch / --version
   pipeline.py             # validate_panel: panel-wide orchestration -> ValidationResult
+  report.py               # build_report/write_report: deterministic artifacts (issue-7)
   errors.py               # VenomtriageError / InvariantError
   invariants/
     parsers.py            # parse_fasta, parse_uniprot_tsv
@@ -109,6 +153,10 @@ tests/
   test_cli_run.py         # seam R: `venomtriage run` stub semantics (issue-5)
   test_cli_fetch.py       # seam R: `venomtriage fetch` + regression pins (issue-5)
   test_mutation_suite.py  # seam V: fixture-mutation suite (issue-6)
+  test_report.py          # seam W: report Python API (issue-7)
+  test_report_cli.py      # seam R/X: CLI run artifacts + byte-identical rerun (issue-7)
+docs/
+  limits.md               # what the tool is NOT (issue-7 AC-6)
 ```
 
 ## Panel (`data/fixtures/panel.tsv`)
